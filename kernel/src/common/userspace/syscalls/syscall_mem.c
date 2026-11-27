@@ -117,8 +117,13 @@ static syscall_ret_t syscall_vm_map(syscall_args_t* argument_data, void* hint, s
 SYSCALL_DEFINE(syscall_vm_unmap, SYSCALL_VM_UNMAP, void, void*, addr, size_t, size);
 static syscall_ret_t syscall_vm_unmap(syscall_args_t* argument_data, void* addr, size_t size) {
     (void) argument_data;
+
+    if((uintptr_t) addr % PAGE_SIZE_DEFAULT != 0 || size > SIZE_MAX - (PAGE_SIZE_DEFAULT - 1)) {
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
+    }
+
     process_t* current_process = CPU_LOCAL_GET_CURRENT_THREAD()->common.process;
-    vm_unmap(current_process->address_space, addr, size);
+    vm_unmap(current_process->address_space, addr, ALIGN_UP(size, PAGE_SIZE_DEFAULT));
     return SYSCALL_RET_VOID();
 }
 
@@ -146,7 +151,11 @@ syscall_ret_t syscall_vm_protect(syscall_args_t* argument_data, void* addr, size
         vm_prot.execute = true;
     }
 
+    if((uintptr_t) addr % PAGE_SIZE_DEFAULT != 0 || size > SIZE_MAX - (PAGE_SIZE_DEFAULT - 1)) {
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
+    }
+
     process_t* current_process = CPU_LOCAL_GET_CURRENT_THREAD()->common.process;
-    vm_rewrite_prot(current_process->address_space, (void*) addr, size, vm_prot);
+    vm_rewrite_prot(current_process->address_space, (void*) addr, ALIGN_UP(size, PAGE_SIZE_DEFAULT), vm_prot);
     return SYSCALL_RET_VOID();
 }
