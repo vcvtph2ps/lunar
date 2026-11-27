@@ -5,6 +5,7 @@
 #include <common/userspace/syscall.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <uapi/types.h>
 
 #pragma once
 
@@ -106,6 +107,8 @@ typedef enum : uint64_t {
     SYSCALL_FS_FCNTL = 58,
     SYSCALL_FS_ACCESS = 59,
     SYSCALL_FS_FACCESSAT = 60,
+    SYSCALL_FS_KQUEUE = 61,
+    SYSCALL_FS_KEVENT = 62,
 
     SYSCALL_HIGHEST_NR
 } syscall_nr_t;
@@ -124,5 +127,8 @@ typedef struct {
 void syscall_init();
 
 syscall_ret_t syscall_from_vfs_result(vfs_result_t result);
+
+/// @brief Converts a userspace timespec into a millisecond timeout
+bool syscall_kevent_timeout(const uapi_timespec_t* timespec, uint64_t* out_ms);
 
 syscall_ret_t syscall_dispatch(syscall_args_t* frame);

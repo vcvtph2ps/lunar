@@ -166,6 +166,27 @@ static vfs_result_t device_get_attributes(vfs_node_t* node, vfs_node_attr_t* out
     return VFS_RESULT_OK;
 }
 
+static vfs_result_t device_poll(vfs_node_t* node, io_poll_state_t* out_state) {
+    devfs_node_priv_t* priv = (devfs_node_priv_t*) node->private_data;
+    if(priv->entry->ops != nullptr && priv->entry->ops->poll != nullptr) {
+        return priv->entry->ops->poll(priv->entry->ctx, out_state);
+    }
+
+    out_state->readable = true;
+    out_state->writable = true;
+    out_state->read_available = 1;
+    out_state->write_available = 1;
+    return VFS_RESULT_OK;
+}
+
+static wait_obj_t* device_get_poll_wait_obj(vfs_node_t* node, bool write) {
+    devfs_node_priv_t* priv = (devfs_node_priv_t*) node->private_data;
+    if(priv->entry->ops == nullptr || priv->entry->ops->get_poll_wait_obj == nullptr) {
+        return nullptr;
+    }
+    return priv->entry->ops->get_poll_wait_obj(priv->entry->ctx, write);
+}
+
 static void device_release(vfs_node_t* node) {
     devfs_node_priv_t* priv = (devfs_node_priv_t*) node->private_data;
     heap_free(priv, sizeof(devfs_node_priv_t));
@@ -177,6 +198,8 @@ static vfs_node_ops_t g_device_ops = {
     .read_dir = nullptr,
     .perform_io = device_perform_io,
     .get_attributes = device_get_attributes,
+    .poll = device_poll,
+    .get_poll_wait_obj = device_get_poll_wait_obj,
     .release = device_release,
 };
 

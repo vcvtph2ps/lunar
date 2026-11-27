@@ -26,6 +26,18 @@ typedef struct {
     }
 
 typedef struct {
+    bool readable : 1;
+    bool writable : 1;
+    /// @brief The read side is at end of file / has hung up
+    bool eof      : 1;
+
+    /// @brief Bytes that can be read without blocking, or 1 for sources without a byte count
+    size_t read_available;
+    /// @brief Bytes that can be written without blocking, or 1 for sinks without a byte count
+    size_t write_available;
+} io_poll_state_t;
+
+typedef struct {
     io_request_type_t type;
 
     union {

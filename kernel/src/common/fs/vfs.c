@@ -310,6 +310,29 @@ vfs_result_t vfs_get_attributes_node(vfs_node_t* node, vfs_node_attr_t* out_attr
     return res;
 }
 
+vfs_result_t vfs_poll_node(vfs_node_t* node, io_poll_state_t* out_state) {
+    memory_zero(out_state, sizeof(*out_state));
+    if(node == nullptr || node->ops == nullptr || node->ops->poll == nullptr) {
+        out_state->readable = true;
+        out_state->writable = true;
+        out_state->read_available = 1;
+        out_state->write_available = 1;
+        return VFS_RESULT_OK;
+    }
+
+    lock_acquire(&node->lock);
+    vfs_result_t result = node->ops->poll(node, out_state);
+    lock_release(&node->lock);
+    return result;
+}
+
+wait_obj_t* vfs_get_poll_wait_obj_node(vfs_node_t* node, bool write) {
+    if(node == nullptr || node->ops == nullptr || node->ops->get_poll_wait_obj == nullptr) {
+        return nullptr;
+    }
+    return node->ops->get_poll_wait_obj(node, write);
+}
+
 vfs_result_t vfs_truncate_node(vfs_node_t* node, size_t size) {
     if(node == nullptr)
         return VFS_RESULT_ERR_NOT_FOUND;

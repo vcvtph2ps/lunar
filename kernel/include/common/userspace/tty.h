@@ -32,6 +32,8 @@ typedef struct {
 typedef struct tty {
     lock_t lock;
     wait_obj_t wait_obj;
+    /// @brief Stay signalled after input becomes readable
+    wait_obj_t poll_wait;
 
     uint8_t buf[TTY_RB_SIZE];
     /// @brief Where the next input byte is written
@@ -83,6 +85,12 @@ void tty_recv_generic(void* ctx, char c);
 
 /// @brief Performs IO on the tty device for vfs operations
 vfs_result_t tty_perform_io(void* ctx, io_request_t* request);
+
+/// @brief Reports whether committed input is available to read
+vfs_result_t tty_poll(void* ctx, io_poll_state_t* out_state);
+
+/// @brief Returns the tty's readiness notification object for a direction
+wait_obj_t* tty_get_poll_wait_obj(void* ctx, bool write);
 
 /**
  * @brief Write byte to tty output

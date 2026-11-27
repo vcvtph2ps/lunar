@@ -27,6 +27,10 @@ struct pipe {
     /// Signaled whenever there is room for a blocked writer, or the readers closed
     wait_obj_t write_wait;
 
+    /// @brief Readiness notifications
+    wait_obj_t poll_read;
+    wait_obj_t poll_write;
+
     /// The ring buffer holding the buffered bytes
     uint8_t* buffer;
 
@@ -124,6 +128,13 @@ static vfs_result_t pipe_read(pipe_t* pipe, io_request_t* request) {
     size_t to_read = MATH_MIN(count, pipe->count);
     pipe_buffer_read(pipe, buffer, to_read);
     bool more = pipe->count > 0;
+
+    /// Readers freed space, and may have left data for another reader
+    wait_obj_signal(&pipe->poll_write, 1);
+    if(more) {
+        wait_obj_signal(&pipe->poll_read, 1);
+    }
+
     lock_release(&pipe->lock);
 
     /// Space was freed, let a blocked writer make progress
@@ -188,6 +199,13 @@ static vfs_result_t pipe_write(pipe_t* pipe, io_request_t* request) {
     size_t to_write = atomic ? count : MATH_MIN(count, pipe->capacity - pipe->count);
     pipe_buffer_write(pipe, buffer, to_write);
     bool space_left = pipe->count < pipe->capacity;
+
+    /// Writers made data available, and may have left room for another writer
+    wait_obj_signal(&pipe->poll_read, 1);
+    if(space_left) {
+        wait_obj_signal(&pipe->poll_write, 1);
+    }
+
     lock_release(&pipe->lock);
 
     /// Data is available, let a blocked reader make progress
@@ -230,6 +248,27 @@ static vfs_result_t pipe_get_attributes(fd_store_file_t* file, vfs_node_attr_t* 
     return VFS_RESULT_OK;
 }
 
+/// @brief Reports whether a pipe endpoint can make progress without blocking
+static vfs_result_t pipe_poll(fd_store_file_t* file, io_poll_state_t* out_state) {
+    pipe_t* pipe = file->data;
+
+    lock_acquire(&pipe->lock);
+    size_t available = pipe->count;
+    size_t free_space = pipe->capacity - pipe->count;
+    out_state->readable = available > 0 || pipe->writers_open == 0;
+    out_state->writable = pipe->readers_open > 0 && free_space > 0;
+    out_state->eof = pipe->readers_open == 0 || pipe->writers_open == 0;
+    out_state->read_available = available;
+    out_state->write_available = free_space;
+    lock_release(&pipe->lock);
+    return VFS_RESULT_OK;
+}
+
+static wait_obj_t* pipe_get_poll_wait_obj(fd_store_file_t* file, bool write) {
+    pipe_t* pipe = file->data;
+    return write ? &pipe->poll_write : &pipe->poll_read;
+}
+
 /// @brief Drops one endpoint of a pipe, freeing it once both ends are closed
 static void pipe_release(fd_store_file_t* file) {
     pipe_t* pipe = file->data;
@@ -246,6 +285,9 @@ static void pipe_release(fd_store_file_t* file) {
 
     bool no_readers = pipe->readers_open == 0;
     bool no_writers = pipe->writers_open == 0;
+
+    wait_obj_signal(&pipe->poll_read, 1);
+    wait_obj_signal(&pipe->poll_write, 1);
 
     uint8_t* buffer = pipe->buffer;
     size_t capacity = pipe->capacity;
@@ -269,6 +311,8 @@ static void pipe_release(fd_store_file_t* file) {
 const fd_store_file_ops_t g_pipe_file_ops = {
     .perform_io = pipe_perform_io,
     .get_attributes = pipe_get_attributes,
+    .poll = pipe_poll,
+    .get_poll_wait_obj = pipe_get_poll_wait_obj,
     .release = pipe_release,
 };
 
@@ -287,6 +331,8 @@ pipe_t* pipe_create() {
     pipe->lock = LOCK_INIT;
     pipe->read_wait = WAIT_OBJ_INIT_SYNCHRONIZATION();
     pipe->write_wait = WAIT_OBJ_INIT_SYNCHRONIZATION();
+    pipe->poll_read = WAIT_OBJ_INIT_NOTIFICATION();
+    pipe->poll_write = WAIT_OBJ_INIT_NOTIFICATION();
     pipe->capacity = PIPE_CAPACITY;
     pipe->head = 0;
     pipe->tail = 0;

@@ -91,6 +91,12 @@ void sched_wait_single(wait_obj_t* obj, uint64_t timeout_ms);
 void sched_wait_multiple(wait_obj_t** objects, size_t count, wait_obj_wait_type_t type, uint64_t timeout_ms);
 
 /**
+ * @brief Blocks on multiple objects, allowing a pending signal to abort the wait
+ * @note Callers must check sched_thread_interrupted() afterwards to detect an aborted wait
+ */
+void sched_wait_multiple_interruptible(wait_obj_t** objects, size_t count, wait_obj_wait_type_t type, uint64_t timeout_ms);
+
+/**
  * @brief Blocks the current thread on an interruptible wait, i.e. one a signal may abort
  * @param timeout_ms The timeout in milliseconds, or UINT64_MAX for no timeout
  * @note Callers must check sched_thread_interrupted() afterwards to detect an aborted wait

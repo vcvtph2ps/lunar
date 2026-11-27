@@ -53,6 +53,7 @@ tty_t* tty_create() {
     tty_t* tty = heap_alloc(sizeof(tty_t));
     tty->lock = LOCK_INIT;
     tty->wait_obj = WAIT_OBJ_INIT_SYNCHRONIZATION();
+    tty->poll_wait = WAIT_OBJ_INIT_NOTIFICATION();
     tty->head = 0;
     tty->tail = 0;
     tty->commit = 0;
@@ -83,6 +84,7 @@ tty_t* tty_create() {
 
 void tty_free(tty_t* tty) {
     assert(tty->wait_obj.wait_blocks.count == 0 && "tty freed with waiting threads");
+    assert(tty->poll_wait.wait_blocks.count == 0 && "tty freed with poll waiters");
     heap_free(tty, sizeof(tty_t));
 }
 
@@ -295,6 +297,7 @@ static bool tty_put_canonical(tty_t* tty, uint8_t c) {
 
     if(wake) {
         wait_obj_signal(&tty->wait_obj, 1);
+        wait_obj_signal(&tty->poll_wait, 1);
     }
     return true;
 }
@@ -315,6 +318,9 @@ bool tty_put(tty_t* tty, uint8_t c) {
         tty->commit = tty->head;
         tty->eof = false;
         tty_echo_char(tty, c);
+    }
+    if(ok) {
+        wait_obj_signal(&tty->poll_wait, 1);
     }
     lock_release(&tty->lock);
 
@@ -555,4 +561,28 @@ vfs_result_t tty_perform_io(void* ctx, io_request_t* request) {
     return VFS_RESULT_ERR_UNSUPPORTED;
 }
 
-const devfs_device_ops_t g_tty_devfs_ops = { .perform_io = tty_perform_io, .get_attributes = nullptr };
+vfs_result_t tty_poll(void* ctx, io_poll_state_t* out_state) {
+    tty_t* tty = (tty_t*) ctx;
+
+    lock_acquire(&tty->lock);
+    bool readable = tty_readable(tty) || tty->eof;
+    out_state->readable = readable;
+    out_state->writable = true;
+    out_state->eof = tty->eof;
+    out_state->read_available = readable ? 1 : 0;
+    out_state->write_available = 1;
+    lock_release(&tty->lock);
+    return VFS_RESULT_OK;
+}
+
+wait_obj_t* tty_get_poll_wait_obj(void* ctx, bool write) {
+    tty_t* tty = (tty_t*) ctx;
+    return write ? nullptr : &tty->poll_wait;
+}
+
+const devfs_device_ops_t g_tty_devfs_ops = {
+    .perform_io = tty_perform_io,
+    .get_attributes = nullptr,
+    .poll = tty_poll,
+    .get_poll_wait_obj = tty_get_poll_wait_obj,
+};

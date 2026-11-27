@@ -1,8 +1,10 @@
 #pragma once
 #include <common/fs/vfs.h>
 #include <common/sync/spinlock.h>
+#include <common/sync/wait_obj.h>
 #include <common/userspace/syscall.h>
 #include <lib/bitmap.h>
+#include <lib/list.h>
 #include <stdint.h>
 
 typedef struct {
@@ -23,7 +25,9 @@ typedef enum : uint8_t {
     /// @brief Backed by a vfs node (regular file, directory, device, ...)
     FD_STORE_FILE_TYPE_VFS_NODE,
     /// @brief Backed by an unnamed pipe
-    FD_STORE_FILE_TYPE_PIPE
+    FD_STORE_FILE_TYPE_PIPE,
+    /// @brief Backed by a kqueue instance
+    FD_STORE_FILE_TYPE_KQUEUE
 } fd_store_file_type_t;
 
 /**
@@ -50,6 +54,13 @@ struct fd_store_file_ops {
     /// @note Returns a borrowed pointer, the file's reference keeps the node alive
     vfs_node_t* (*get_node)(fd_store_file_t* file);
 
+    /// @brief Poll fd without blocking (optional)
+    vfs_result_t (*poll)(fd_store_file_t* file, io_poll_state_t* out_state);
+
+    /// @brief Returns a notification object signalled on change (optional)
+    /// @param write Whether the write side (rather than the read side) is queried
+    wait_obj_t* (*get_poll_wait_obj)(fd_store_file_t* file, bool write);
+
     /// @brief Releases backend's private state when the last reference to the file is dropped
     void (*release)(fd_store_file_t* file);
 };
@@ -69,6 +80,13 @@ struct fd_store_file {
 
     fd_store_access_t access;
     fd_store_flags_t flags;
+
+    /// @brief Protects kq_knotes and knote membership
+    spinlock_t kq_lock;
+
+    /// @brief Kqueue registrations watching this file
+    /// @note node lifetime is handled in kqueue.c
+    list_t kq_knotes;
 
     /// Backend private state
     union {
@@ -188,3 +206,9 @@ vfs_result_t fd_store_file_read_dir(fd_store_file_t* file, size_t* offset, vfs_d
 /// @brief Gets the vfs node backing a file descriptor's file, or nullptr if it is not vfs backed
 /// @note Returns a borrowed pointer; the caller's file reference keeps the node alive
 vfs_node_t* fd_store_file_get_node(fd_store_file_t* file);
+
+/// @brief Reports whether a file descriptor's file is ready for IO without blocking
+vfs_result_t fd_store_file_poll(fd_store_file_t* file, io_poll_state_t* out_state);
+
+/// @brief Gets the readiness notification object of a file, or nullptr if it has none
+wait_obj_t* fd_store_file_get_poll_wait_obj(fd_store_file_t* file, bool write);

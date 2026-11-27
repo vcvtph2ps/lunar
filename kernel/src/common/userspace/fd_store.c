@@ -1,6 +1,7 @@
 #include <common/fs/vfs.h>
 #include <common/sync/spinlock.h>
 #include <common/userspace/fd_store.h>
+#include <common/userspace/kqueue.h>
 #include <common/userspace/userspace.h>
 #include <lib/helpers.h>
 #include <lib/string.h>
@@ -32,6 +33,14 @@ static vfs_node_t* fd_store_vfs_get_node(fd_store_file_t* file) {
     return file->node;
 }
 
+static vfs_result_t fd_store_vfs_poll(fd_store_file_t* file, io_poll_state_t* out_state) {
+    return vfs_poll_node(file->node, out_state);
+}
+
+static wait_obj_t* fd_store_vfs_get_poll_wait_obj(fd_store_file_t* file, bool write) {
+    return vfs_get_poll_wait_obj_node(file->node, write);
+}
+
 static void fd_store_vfs_release(fd_store_file_t* file) {
     vfs_node_put(file->node);
 }
@@ -43,6 +52,8 @@ static const fd_store_file_ops_t g_fd_store_vfs_node_ops = {
     .get_inode = fd_store_vfs_get_inode,
     .read_dir = fd_store_vfs_read_dir,
     .get_node = fd_store_vfs_get_node,
+    .poll = fd_store_vfs_poll,
+    .get_poll_wait_obj = fd_store_vfs_get_poll_wait_obj,
     .release = fd_store_vfs_release,
 };
 
@@ -55,6 +66,8 @@ fd_store_file_t* fd_store_file_create(fd_store_file_type_t type, const fd_store_
     file->offset = 0;
     file->access = access;
     file->flags = flags;
+    file->kq_lock = SPINLOCK_INIT;
+    file->kq_knotes = LIST_INIT;
     file->data = data;
 
     return file;
@@ -75,6 +88,7 @@ void fd_store_file_put(fd_store_file_t* file) {
     if(file != nullptr) {
         size_t previous = ATOMIC_LOAD_SUB(&file->refcount, 1, ATOMIC_RELEASE);
         if(previous == 1) {
+            kqueue_file_closing(file);
             if(file->ops != nullptr && file->ops->release != nullptr) {
                 file->ops->release(file);
             }
@@ -502,4 +516,18 @@ vfs_node_t* fd_store_file_get_node(fd_store_file_t* file) {
         return nullptr;
     }
     return file->ops->get_node(file);
+}
+
+vfs_result_t fd_store_file_poll(fd_store_file_t* file, io_poll_state_t* out_state) {
+    if(file == nullptr || file->ops == nullptr || file->ops->poll == nullptr) {
+        return VFS_RESULT_ERR_UNSUPPORTED;
+    }
+    return file->ops->poll(file, out_state);
+}
+
+wait_obj_t* fd_store_file_get_poll_wait_obj(fd_store_file_t* file, bool write) {
+    if(file == nullptr || file->ops == nullptr || file->ops->get_poll_wait_obj == nullptr) {
+        return nullptr;
+    }
+    return file->ops->get_poll_wait_obj(file, write);
 }

@@ -3,6 +3,7 @@
 #include <common/sync/lock.h>
 #include <common/sync/rwspinlock.h>
 #include <common/sync/spinlock.h>
+#include <common/sync/wait_obj.h>
 #include <lib/helpers.h>
 #include <lib/list.h>
 
@@ -144,6 +145,13 @@ struct vfs_node_ops {
     /// @brief Gets the attributes of the given node
     vfs_result_t (*get_attributes)(vfs_node_t* node, vfs_node_attr_t* out_attr);
 
+    /// @brief Poll vnode without blocking (optional)
+    vfs_result_t (*poll)(vfs_node_t* node, io_poll_state_t* out_state);
+
+    /// @brief Returns a notification object signalled on change (optional)
+    /// @param write Whether the write side (rather than the read side) is queried
+    wait_obj_t* (*get_poll_wait_obj)(vfs_node_t* node, bool write);
+
     /// @brief Called when the node's reference count drops to zero
     void (*release)(vfs_node_t* node);
 };
@@ -251,6 +259,15 @@ vfs_result_t vfs_get_attributes(const vfs_path_t* path, vfs_node_attr_t* out_att
  * @param out_attr A pointer to a vfs_node_attr_t variable to receive the node attributes
  */
 vfs_result_t vfs_get_attributes_node(vfs_node_t* node, vfs_node_attr_t* out_attr);
+
+/**
+ * @brief Reports whether a node is ready for IO without blocking
+ * @note Nodes without a poll operation are assumed to always be ready
+ */
+vfs_result_t vfs_poll_node(vfs_node_t* node, io_poll_state_t* out_state);
+
+/// @brief Gets the wait object signalled when a node's readiness changes, or nullptr
+wait_obj_t* vfs_get_poll_wait_obj_node(vfs_node_t* node, bool write);
 
 /**
  * @brief Changes the size of the file backing the given node

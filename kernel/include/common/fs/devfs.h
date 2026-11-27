@@ -14,6 +14,12 @@ typedef struct devfs_device_ops {
     /// @note When nullptr the devfs provides sensible defaults (size = 0, rw perms)
     /// @param ctx The opaque context pointer supplied at bind time
     vfs_result_t (*get_attributes)(void* ctx, vfs_node_attr_t* out_attr);
+
+    /// @brief Poll device without blocking (optional)
+    vfs_result_t (*poll)(void* ctx, io_poll_state_t* out_state);
+
+    /// @brief Returns a notification object signalled on changes (optional)
+    wait_obj_t* (*get_poll_wait_obj)(void* ctx, bool write);
 } devfs_device_ops_t;
 
 /// @brief Describes the kind of device a devfs entry exposes

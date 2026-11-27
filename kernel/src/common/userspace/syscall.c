@@ -52,6 +52,8 @@ static const char* userspace_syscall_number_to_string(syscall_nr_t nr) { // NOLI
         case SYSCALL_FS_PIPE:       return "SYSCALL_FS_PIPE";
         case SYSCALL_FS_ACCESS:     return "SYSCALL_FS_ACCESS";
         case SYSCALL_FS_FACCESSAT:  return "SYSCALL_FS_FACCESSAT";
+        case SYSCALL_FS_KQUEUE:     return "SYSCALL_FS_KQUEUE";
+        case SYSCALL_FS_KEVENT:     return "SYSCALL_FS_KEVENT";
 
         default: return "Unknown syscall";
     }
