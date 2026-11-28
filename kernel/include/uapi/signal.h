@@ -135,7 +135,7 @@ static inline uapi_signal_default_action_t uapi_sig_default_action(int signal_nu
     switch(signal_number) {
         case UAPI_SIGNAL_CHLD:  [[fallthrough]];
         case UAPI_SIGNAL_URG:   [[fallthrough]];
-        case UAPI_SIGNAL_WINCH: return UAPI_SIGNAL_IGNORE;
+        case UAPI_SIGNAL_WINCH: return UAPI_SIGNAL_DEFAULT_ACTION_IGNORE;
 
         case UAPI_SIGNAL_CONT: return UAPI_SIGNAL_DEFAULT_ACTION_CONTINUE;
 
