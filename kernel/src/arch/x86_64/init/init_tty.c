@@ -9,10 +9,10 @@
 
 static void tty_uart_write(void* ctx, uint8_t c) {
     (void) ctx;
+    framebuffer_put_char(c);
     if(g_uart16550_default) {
         uart16550_send(g_uart16550_default, (char) c);
     }
-    framebuffer_put_char(c);
 }
 
 static void tty_uart_flush(void* ctx) {
