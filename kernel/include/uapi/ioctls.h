@@ -9,6 +9,7 @@ typedef struct {
 } uapi_ioctls_winsize_t;
 
 #define UAPI_IOCTLS_TIOCGWINSZ 0x5413
+#define UAPI_IOCTLS_TIOCSWINSZ 0x5414
 
 #define UAPI_IOCTLS_TCGETS 0x5401
 #define UAPI_IOCTLS_TCSETS 0x5402

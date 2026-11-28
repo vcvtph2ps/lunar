@@ -6,6 +6,7 @@
 #include <common/sync/wait_obj.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <uapi/ioctls.h>
 
 #define TTY_RB_SIZE 256
 
@@ -56,6 +57,9 @@ typedef struct tty {
 
     /// @brief Set when a EOF is entered on an empty line, until new input arrives
     bool eof;
+
+    /// @brief Terminal window size
+    uapi_ioctls_winsize_t winsize;
 
     /// @brief Called when a byte is written to the tty output (e.g. to forward to UART)
     void (*on_write)(void* ctx, uint8_t c);

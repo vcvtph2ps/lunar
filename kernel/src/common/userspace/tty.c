@@ -78,6 +78,11 @@ tty_t* tty_create() {
     tty->on_flush = nullptr;
     tty->flush_ctx = nullptr;
 
+    tty->winsize.ws_col = 80;
+    tty->winsize.ws_row = 20;
+    tty->winsize.ws_xpixel = 0;
+    tty->winsize.ws_ypixel = 0;
+
     memory_zero(tty->buf, TTY_RB_SIZE);
     return tty;
 }
@@ -490,15 +495,33 @@ static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
     (void) tty;
     if(request->ioctl.request == UAPI_IOCTLS_TIOCGWINSZ) {
         uapi_ioctls_winsize_t winsize;
-        winsize.ws_col = 80;
-        winsize.ws_row = 20;
-        winsize.ws_xpixel = 0;
-        winsize.ws_ypixel = 0;
+        lock_acquire(&tty->lock);
+        winsize = tty->winsize;
+        lock_release(&tty->lock);
         size_t sz = vm_copy_to(request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, &winsize, sizeof(winsize));
         if(sz != sizeof(winsize)) {
             return VFS_RESULT_ERR_FAULT;
         }
         request->ioctl.buffer.size = sizeof(winsize);
+        return VFS_RESULT_OK;
+    } else if(request->ioctl.request == UAPI_IOCTLS_TIOCSWINSZ) {
+        uapi_ioctls_winsize_t winsize;
+        size_t sz = vm_copy_from(&winsize, request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, sizeof(winsize));
+        if(sz != sizeof(winsize)) {
+            return VFS_RESULT_ERR_FAULT;
+        }
+
+        bool changed;
+        lock_acquire(&tty->lock);
+        changed = memory_compare(&tty->winsize, &winsize, sizeof(winsize)) != 0;
+        tty->winsize = winsize;
+        lock_release(&tty->lock);
+
+        if(changed) {
+            tty_signal_foreground(tty, UAPI_SIGNAL_WINCH);
+        }
+
+        request->ioctl.buffer.size = 0;
         return VFS_RESULT_OK;
     } else if(request->ioctl.request == UAPI_IOCTLS_TCGETS) {
         lock_acquire(&tty->lock);
