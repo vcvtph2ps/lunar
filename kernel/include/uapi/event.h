@@ -16,6 +16,7 @@
 #define UAPI_EV_DISABLE (1 << 3)
 #define UAPI_EV_ONESHOT (1 << 4)
 #define UAPI_EV_CLEAR (1 << 5)
+#define UAPI_EV_RECEIPT (1 << 6)
 
 /// @brief Returned event flags
 #define UAPI_EV_ERROR (1 << 14)

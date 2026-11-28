@@ -13,7 +13,7 @@
 #include <uapi/event.h>
 #include <uapi/limits.h>
 
-#define KQUEUE_CHANGE_FLAGS (UAPI_EV_ADD | UAPI_EV_DELETE | UAPI_EV_ENABLE | UAPI_EV_DISABLE | UAPI_EV_ONESHOT | UAPI_EV_CLEAR)
+#define KQUEUE_CHANGE_FLAGS (UAPI_EV_ADD | UAPI_EV_DELETE | UAPI_EV_ENABLE | UAPI_EV_DISABLE | UAPI_EV_ONESHOT | UAPI_EV_CLEAR | UAPI_EV_RECEIPT)
 
 typedef struct kqueue_event {
     list_node_t queue_node;
@@ -183,7 +183,7 @@ done:
     return result;
 }
 
-static void kqueue_record_error(kqueue_scan_t* scan, const uapi_kevent_t* change, syscall_err_t error) {
+static void kqueue_record_receipt(kqueue_scan_t* scan, const uapi_kevent_t* change, syscall_err_t error) {
     if(scan->count == scan->capacity) {
         return;
     }
@@ -457,7 +457,9 @@ syscall_ret_t kqueue_kevent(kqueue_t* queue, fd_store_t* store, const uapi_keven
     for(size_t i = 0; i < change_count; i++) {
         int64_t change_result = kqueue_change(queue, store, &changes[i]);
         if(change_result < 0) {
-            kqueue_record_error(&scan, &changes[i], (syscall_err_t) -change_result);
+            kqueue_record_receipt(&scan, &changes[i], (syscall_err_t) -change_result);
+        } else if((changes[i].flags & UAPI_EV_RECEIPT) != 0) {
+            kqueue_record_receipt(&scan, &changes[i], 0);
         }
     }
 
