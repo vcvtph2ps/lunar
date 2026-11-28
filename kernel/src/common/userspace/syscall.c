@@ -54,6 +54,8 @@ static const char* userspace_syscall_number_to_string(syscall_nr_t nr) { // NOLI
         case SYSCALL_FS_FACCESSAT:  return "SYSCALL_FS_FACCESSAT";
         case SYSCALL_FS_KQUEUE:     return "SYSCALL_FS_KQUEUE";
         case SYSCALL_FS_KEVENT:     return "SYSCALL_FS_KEVENT";
+        case SYSCALL_FS_RENAME:     return "SYSCALL_FS_RENAME";
+        case SYSCALL_FS_RENAMEAT:   return "SYSCALL_FS_RENAMEAT";
 
         default: return "Unknown syscall";
     }

@@ -139,6 +139,14 @@ struct vfs_node_ops {
      */
     vfs_result_t (*create)(vfs_node_t* node, const char* name, vfs_node_type_t type, vfs_node_permissions_t permissions, vfs_node_t** out_node);
 
+    /**
+     * @brief Renames a child of `node` to `new_name` in `new_node`, replacing any existing entry
+     * @return VFS_RESULT_ERR_NOT_FOUND if the source does not exist, VFS_RESULT_ERR_UNSUPPORTED if
+     *         the source and destination are on different filesystems
+     * @note May be nullptr for read only filesystems
+     */
+    vfs_result_t (*rename)(vfs_node_t* node, const char* old_name, vfs_node_t* new_node, const char* new_name);
+
     /// @brief Performs IO on the given node
     vfs_result_t (*perform_io)(vfs_node_t* node, io_request_t* request);
 
@@ -302,6 +310,9 @@ vfs_result_t vfs_read_dir(vfs_path_t* path, size_t* offset, vfs_dentry_t** out_d
  * @note The final path component must not already exist and the parent must be a directory
  */
 vfs_result_t vfs_create(const vfs_path_t* path, vfs_node_type_t type, vfs_node_permissions_t permissions, vfs_node_t** out_node);
+
+/// @brief Renames the node at `old_path` to `new_path`, atomically replacing the destination
+vfs_result_t vfs_rename(const vfs_path_t* old_path, const vfs_path_t* new_path);
 
 /// @brief The global list of vfs instances
 extern spinlock_t g_vfs_list_lock;

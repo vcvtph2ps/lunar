@@ -36,6 +36,12 @@ struct vfs_inode_ops {
      * @note Any region between the old and new size must read back as zero
      */
     bool (*resize)(vfs_inode_t* inode, size_t new_size);
+
+    /**
+     * @brief Called after the page cache is destroyed, but before the inode itself is freed
+     * @note The filesystem owns `private_data` and may free it here
+     */
+    void (*destroy)(vfs_inode_t* inode);
 };
 
 /**

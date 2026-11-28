@@ -55,6 +55,8 @@ void vfs_inode_put(vfs_inode_t* inode) {
     if(ATOMIC_LOAD_SUB(&inode->refcount, 1, ATOMIC_SEQ_CST) == 1) {
         if(inode->cache != nullptr)
             page_cache_object_destroy(inode->cache);
+        if(inode->ops->destroy != nullptr)
+            inode->ops->destroy(inode);
         heap_free(inode, sizeof(vfs_inode_t));
     }
 }

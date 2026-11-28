@@ -30,6 +30,35 @@ static vfs_node_permissions_t permissions_from_posix_mode(uint32_t mode) {
     };
 }
 
+static syscall_ret_t path_from_dirfd(process_t* process, uint32_t fd, const char* path, vfs_path_t* out_path) {
+    out_path->rel_path = path;
+
+    if(path[0] == '/') {
+        out_path->node = nullptr;
+        return SYSCALL_RET_VOID();
+    }
+
+    if(fd == (uint32_t) UAPI_AT_FDCWD) {
+        out_path->node = vfs_node_get(process->current_working_dir);
+        return SYSCALL_RET_VOID();
+    }
+
+    fd_store_file_t* file = fd_store_get_fd(process->fd_store, fd, nullptr);
+    if(file == nullptr)
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
+
+    vfs_node_t* dir_node = fd_store_file_get_node(file);
+    if(dir_node == nullptr || dir_node->type != VFS_NODE_TYPE_DIR) {
+        fd_store_file_put(file);
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
+    }
+
+    out_path->node = vfs_node_get(dir_node);
+    fd_store_file_put(file);
+    return SYSCALL_RET_VOID();
+}
+
+
 SYSCALL_DEFINE(syscall_fs_open, SYSCALL_FS_OPEN, int32_t, void*, path, int, flags, uint32_t, mode);
 static syscall_ret_t syscall_fs_open(syscall_args_t* argument_data, void* path_ptr, int flags, uint32_t mode) {
     (void) argument_data;
@@ -511,28 +540,9 @@ static syscall_ret_t syscall_fs_stat_at(syscall_args_t* argument_data, uint32_t 
     heap_free(upath, sizeof(userptr_t));
 
     vfs_path_t vfs_path;
-    vfs_path.rel_path = pathname;
-
-    if(pathname[0] == '/') {
-        vfs_path.node = nullptr;
-    } else if(fd == (uint32_t) UAPI_AT_FDCWD) {
-        vfs_node_get(process->current_working_dir);
-        vfs_path.node = process->current_working_dir;
-    } else {
-        fd_store_file_t* file = fd_store_get_fd(process->fd_store, fd, nullptr);
-        if(file == nullptr) {
-            LOG_UTRC("fd=%d | result=EBADF\n", fd);
-            return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
-        }
-        vfs_node_t* dir_node = fd_store_file_get_node(file);
-        if(dir_node == nullptr) {
-            fd_store_file_put(file);
-            return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
-        }
-        vfs_node_get(dir_node);
-        vfs_path.node = dir_node;
-        fd_store_file_put(file);
-    }
+    syscall_ret_t ret = path_from_dirfd(process, fd, pathname, &vfs_path);
+    if(ret.is_error)
+        return ret;
 
     vfs_node_t* result_node;
     vfs_result_t result = vfs_lookup(&vfs_path, (flags & UAPI_AT_SYMLINK_NOFOLLOW) == 0, &result_node);
@@ -789,30 +799,9 @@ static syscall_ret_t syscall_fs_faccessat(syscall_args_t* argument_data, uint32_
     heap_free(upath, sizeof(userptr_t));
 
     vfs_path_t vfs_path;
-    vfs_path.rel_path = pathname;
-
-    if(pathname[0] == '/') {
-        vfs_path.node = nullptr;
-    } else if(fd == (uint32_t) UAPI_AT_FDCWD) {
-        vfs_node_get(process->current_working_dir);
-        vfs_path.node = process->current_working_dir;
-    } else {
-        fd_store_file_t* file = fd_store_get_fd(process->fd_store, fd, nullptr);
-        if(file == nullptr) {
-            LOG_UTRC("fd=%u | result=EBADF\n", fd);
-            heap_free(pathname, path_size);
-            return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
-        }
-        vfs_node_t* dir_node = fd_store_file_get_node(file);
-        if(dir_node == nullptr) {
-            fd_store_file_put(file);
-            heap_free(pathname, path_size);
-            return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
-        }
-        vfs_node_get(dir_node);
-        vfs_path.node = dir_node;
-        fd_store_file_put(file);
-    }
+    syscall_ret_t ret = path_from_dirfd(process, fd, pathname, &vfs_path);
+    if(ret.is_error)
+        return ret;
 
     vfs_node_t* node = nullptr;
     /// faccessat() follows symlinks unless AT_SYMLINK_NOFOLLOW is passed
@@ -973,30 +962,9 @@ static syscall_ret_t syscall_fs_readlinkat(syscall_args_t* argument_data, uint32
     heap_free(upath, sizeof(userptr_t));
 
     vfs_path_t vfs_path;
-    vfs_path.rel_path = pathname;
-
-    if(pathname[0] == '/') {
-        vfs_path.node = nullptr;
-    } else if(fd == (uint32_t) UAPI_AT_FDCWD) {
-        vfs_node_get(process->current_working_dir);
-        vfs_path.node = process->current_working_dir;
-    } else {
-        fd_store_file_t* entry = fd_store_get_fd(process->fd_store, fd, nullptr);
-        if(entry == nullptr) {
-            LOG_UTRC("fd=%d | result=EBADF\n", fd);
-            heap_free(pathname, path_size);
-            return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
-        }
-        vfs_node_t* dir_node = fd_store_file_get_node(entry);
-        if(dir_node == nullptr) {
-            fd_store_file_put(entry);
-            heap_free(pathname, path_size);
-            return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
-        }
-        vfs_node_get(dir_node);
-        vfs_path.node = dir_node;
-        fd_store_file_put(entry);
-    }
+    syscall_ret_t ret = path_from_dirfd(process, fd, pathname, &vfs_path);
+    if(ret.is_error)
+        return ret;
 
     vfs_node_t* node;
     vfs_result_t result = vfs_lookup(&vfs_path, false, &node);
@@ -1166,4 +1134,80 @@ static syscall_ret_t syscall_sys_ioctl(syscall_args_t* argument_data, int fd, un
     }
 
     return SYSCALL_RET_VOID();
+}
+
+static syscall_ret_t copy_path_from_user(void* path_ptr, char** out_path) {
+    userptr_t* upath = userptr_create_string((uintptr_t) path_ptr, UAPI_LIMITS_PATH_MAX - 1);
+    if(upath == nullptr) {
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_TOO_BIG);
+    }
+
+    size_t path_size = upath->size + 1;
+    char* path = heap_alloc(path_size);
+    if(path == nullptr) {
+        heap_free(upath, sizeof(userptr_t));
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_NOMEM);
+    }
+
+    if(upath->size != 0 && !userptr_read_full(upath, path)) {
+        heap_free(path, path_size);
+        heap_free(upath, sizeof(userptr_t));
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_FAULT);
+    }
+
+    path[upath->size] = '\0';
+    heap_free(upath, sizeof(userptr_t));
+    *out_path = path;
+    return SYSCALL_RET_VOID();
+}
+
+
+static syscall_ret_t rename_common(uint32_t olddirfd, void* old_path_ptr, uint32_t newdirfd, void* new_path_ptr) {
+    process_t* process = CPU_LOCAL_GET_CURRENT_THREAD()->common.process;
+    vfs_result_t result = VFS_RESULT_ERR_UNSUPPORTED;
+
+    char* old_path;
+    syscall_ret_t ret = copy_path_from_user(old_path_ptr, &old_path);
+    if(ret.is_error)
+        return ret;
+
+    char* new_path;
+    ret = copy_path_from_user(new_path_ptr, &new_path);
+    if(ret.is_error) {
+        heap_free(old_path, string_length(old_path) + 1);
+        return ret;
+    }
+
+    vfs_path_t old_vfs_path;
+    ret = path_from_dirfd(process, olddirfd, old_path, &old_vfs_path);
+    if(ret.is_error)
+        goto cleanup_paths;
+
+    vfs_path_t new_vfs_path;
+    ret = path_from_dirfd(process, newdirfd, new_path, &new_vfs_path);
+    if(ret.is_error)
+        goto cleanup_old_node;
+
+    result = vfs_rename(&old_vfs_path, &new_vfs_path);
+    LOG_UTRC("old=%s, new=%s | result=%d\n", old_path, new_path, result);
+
+    vfs_node_put(new_vfs_path.node);
+cleanup_old_node:
+    vfs_node_put(old_vfs_path.node);
+cleanup_paths:
+    heap_free(new_path, string_length(new_path) + 1);
+    heap_free(old_path, string_length(old_path) + 1);
+    return ret.is_error ? ret : syscall_from_vfs_result(result);
+}
+
+SYSCALL_DEFINE(syscall_fs_rename, SYSCALL_FS_RENAME, void, void*, old_path, void*, new_path);
+static syscall_ret_t syscall_fs_rename(syscall_args_t* argument_data, void* old_path, void* new_path) {
+    (void) argument_data;
+    return rename_common((uint32_t) UAPI_AT_FDCWD, old_path, (uint32_t) UAPI_AT_FDCWD, new_path);
+}
+
+SYSCALL_DEFINE(syscall_fs_renameat, SYSCALL_FS_RENAMEAT, void, uint32_t, olddirfd, void*, old_path, uint32_t, newdirfd, void*, new_path);
+static syscall_ret_t syscall_fs_renameat(syscall_args_t* argument_data, uint32_t olddirfd, void* old_path, uint32_t newdirfd, void* new_path) {
+    (void) argument_data;
+    return rename_common(olddirfd, old_path, newdirfd, new_path);
 }

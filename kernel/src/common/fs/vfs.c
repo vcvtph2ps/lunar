@@ -651,7 +651,7 @@ vfs_result_t vfs_read_dir(vfs_path_t* path, size_t* offset, vfs_dentry_t** out_d
     return res;
 }
 
-vfs_result_t vfs_create(const vfs_path_t* path, vfs_node_type_t type, vfs_node_permissions_t permissions, vfs_node_t** out_node) {
+static vfs_result_t split_path(const vfs_path_t* path, char** out_parent_path, const char** out_name) {
     const char* rel_path = path->rel_path;
     size_t rel_length = string_length(rel_path);
 
@@ -665,6 +665,8 @@ vfs_result_t vfs_create(const vfs_path_t* path, vfs_node_type_t type, vfs_node_p
     }
 
     const char* name = rel_path + name_start;
+    if(string_compare(name, ".") == 0 || string_compare(name, "..") == 0)
+        return VFS_RESULT_ERR_UNSUPPORTED;
 
     char* parent_path = heap_alloc(name_start + 1);
     if(parent_path == nullptr)
@@ -672,9 +674,14 @@ vfs_result_t vfs_create(const vfs_path_t* path, vfs_node_type_t type, vfs_node_p
     memory_copy(parent_path, rel_path, name_start);
     parent_path[name_start] = '\0';
 
+    *out_parent_path = parent_path;
+    *out_name = name;
+    return VFS_RESULT_OK;
+}
+
+static vfs_result_t lookup_parent(vfs_node_t* base, const char* parent_path, vfs_dentry_t** out_parent) {
     vfs_dentry_t* parent_dentry;
-    vfs_result_t res = vfs_lookup_dentry(&VFS_MAKE_REL_PATH(path->node, parent_path), true, &parent_dentry);
-    heap_free(parent_path, name_start + 1);
+    vfs_result_t res = vfs_lookup_dentry(&VFS_MAKE_REL_PATH(base, parent_path), true, &parent_dentry);
     if(res != VFS_RESULT_OK)
         return res;
 
@@ -687,6 +694,23 @@ vfs_result_t vfs_create(const vfs_path_t* path, vfs_node_type_t type, vfs_node_p
         vfs_dentry_put(parent_dentry);
         return VFS_RESULT_ERR_NOT_DIR;
     }
+
+    *out_parent = parent_dentry;
+    return VFS_RESULT_OK;
+}
+
+vfs_result_t vfs_create(const vfs_path_t* path, vfs_node_type_t type, vfs_node_permissions_t permissions, vfs_node_t** out_node) {
+    char* parent_path;
+    const char* name;
+    vfs_result_t res = split_path(path, &parent_path, &name);
+    if(res != VFS_RESULT_OK)
+        return res;
+
+    vfs_dentry_t* parent_dentry;
+    res = lookup_parent(path->node, parent_path, &parent_dentry);
+    heap_free(parent_path, string_length(parent_path) + 1);
+    if(res != VFS_RESULT_OK)
+        return res;
 
     rwspinlock_write_t* parent_lock = rwspinlock_lock_write(&parent_dentry->rwspinlock);
 
@@ -732,4 +756,112 @@ vfs_result_t vfs_create(const vfs_path_t* path, vfs_node_type_t type, vfs_node_p
     }
 
     return VFS_RESULT_OK;
+}
+
+vfs_result_t vfs_rename(const vfs_path_t* old_path, const vfs_path_t* new_path) {
+    char* old_parent_path;
+    char* new_parent_path;
+    const char* old_name;
+    const char* new_name;
+
+    vfs_result_t res = split_path(old_path, &old_parent_path, &old_name);
+    if(res != VFS_RESULT_OK)
+        return res;
+
+    res = split_path(new_path, &new_parent_path, &new_name);
+    if(res != VFS_RESULT_OK) {
+        heap_free(old_parent_path, string_length(old_parent_path) + 1);
+        return res;
+    }
+
+    if(old_path->node == new_path->node && string_compare(old_parent_path, new_parent_path) == 0 && string_compare(old_name, new_name) == 0) {
+        res = VFS_RESULT_OK;
+        goto cleanup_paths;
+    }
+
+    vfs_dentry_t* old_parent;
+    res = lookup_parent(old_path->node, old_parent_path, &old_parent);
+    if(res != VFS_RESULT_OK)
+        goto cleanup_paths;
+
+    vfs_dentry_t* new_parent;
+    res = lookup_parent(new_path->node, new_parent_path, &new_parent);
+    if(res != VFS_RESULT_OK)
+        goto cleanup_parents;
+
+    if(old_parent->node->ops->rename == nullptr) {
+        res = VFS_RESULT_ERR_UNSUPPORTED;
+        goto cleanup_all;
+    }
+
+    /// lookup_component() returns a cached dentry (including negative ones) for the final component
+    vfs_dentry_t* old_dentry = nullptr;
+    res = lookup_component(old_parent, old_name, &old_dentry);
+    if(res != VFS_RESULT_OK)
+        goto cleanup_all;
+    if(old_dentry->node == nullptr) {
+        vfs_dentry_put(old_dentry);
+        old_dentry = nullptr;
+        res = VFS_RESULT_ERR_NOT_FOUND;
+        goto cleanup_all;
+    }
+
+    vfs_dentry_t* new_dentry = nullptr;
+    res = lookup_component(new_parent, new_name, &new_dentry);
+    if(res != VFS_RESULT_OK && res != VFS_RESULT_ERR_NOT_FOUND)
+        goto cleanup_entries;
+    if(res == VFS_RESULT_ERR_NOT_FOUND)
+        new_dentry = nullptr;
+    if(new_dentry != nullptr && new_dentry->node == nullptr) {
+        vfs_dentry_put(new_dentry);
+        new_dentry = nullptr;
+    }
+    if(new_dentry == old_dentry) {
+        new_dentry = nullptr;
+        res = VFS_RESULT_OK;
+        goto cleanup_entries;
+    }
+
+    /// Two directories can be involved in one rename, always take their locks in the same order
+    bool same_parent = old_parent == new_parent;
+    vfs_dentry_t* first = same_parent || old_parent < new_parent ? old_parent : new_parent;
+    vfs_dentry_t* second = same_parent || old_parent < new_parent ? new_parent : old_parent;
+
+    rwspinlock_write_t* first_lock = rwspinlock_lock_write(&first->rwspinlock);
+    rwspinlock_write_t* second_lock = same_parent ? nullptr : rwspinlock_lock_write(&second->rwspinlock);
+
+    lock_acquire(&old_parent->node->lock);
+    res = old_parent->node->ops->rename(old_parent->node, old_name, new_parent->node, new_name);
+    lock_release(&old_parent->node->lock);
+
+    if(res == VFS_RESULT_OK) {
+        /// Both names must be re-resolved from the filesystem after the rename
+        vfs_dcache_invalidate(old_parent, old_name);
+        vfs_dcache_invalidate(new_parent, new_name);
+
+        vfs_dentry_t* renamed_dentry;
+        res = vfs_dentry_create(new_parent, new_name, old_dentry->node, false, &renamed_dentry);
+        if(res == VFS_RESULT_OK) {
+            /// vfs_dcache_insert takes ownership of the reference
+            vfs_dcache_insert(renamed_dentry);
+        }
+    }
+
+    if(second_lock != nullptr)
+        rwspinlock_unlock_write(second_lock);
+    rwspinlock_unlock_write(first_lock);
+
+cleanup_entries:
+    if(new_dentry != nullptr)
+        vfs_dentry_put(new_dentry);
+    if(old_dentry != nullptr)
+        vfs_dentry_put(old_dentry);
+cleanup_all:
+    vfs_dentry_put(new_parent);
+cleanup_parents:
+    vfs_dentry_put(old_parent);
+cleanup_paths:
+    heap_free(new_parent_path, string_length(new_parent_path) + 1);
+    heap_free(old_parent_path, string_length(old_parent_path) + 1);
+    return res;
 }

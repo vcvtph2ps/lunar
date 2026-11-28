@@ -112,25 +112,29 @@ static bool tmpfs_resize(vfs_inode_t* inode, size_t new_size) {
     return success;
 }
 
+static void tmpfs_inode_destroy(vfs_inode_t* inode);
+
 static const vfs_inode_ops_t g_tmpfs_file_inode_ops = {
     .read_page = tmpfs_read_page,
     .write_page = tmpfs_write_page,
     .resize = tmpfs_resize,
+    .destroy = tmpfs_inode_destroy,
 };
 
-static void tmpfs_free_file(tmpfs_file_t* file) {
+static void tmpfs_destroy_file(tmpfs_file_t* file) {
     if(file == nullptr)
         return;
-
-    /// Dropping the inode writes back any dirty pages, so the backing store must outlive it.
-    if(file->vfs_inode != nullptr)
-        vfs_inode_put(file->vfs_inode);
 
     if(file->content != nullptr)
         heap_free(file->content, file->capacity);
     if(file->name != nullptr)
         heap_free(file->name, file->name_length + 1);
     heap_free(file, sizeof(tmpfs_file_t));
+}
+
+/// @brief Called after the inode's page cache is destroyed, so its backing store can be freed
+static void tmpfs_inode_destroy(vfs_inode_t* inode) {
+    tmpfs_destroy_file(inode->private_data);
 }
 
 /// @brief Allocates a new file, copies `size` bytes of `data` into it and links it into the directory
@@ -174,16 +178,19 @@ vfs_result_t tmpfs_add_file(vfs_t* vfs, const char* name, const void* data, size
     return VFS_RESULT_OK;
 }
 
+static tmpfs_file_t* tmpfs_find_file_locked(tmpfs_info_t* info, const char* name) {
+    for(tmpfs_file_t* file = info->files; file != nullptr; file = file->next) {
+        if(string_compare(file->name, name) == 0)
+            return file;
+    }
+    return nullptr;
+}
+
 static tmpfs_file_t* tmpfs_find_file(tmpfs_info_t* info, const char* name) {
     spinlock_lock(&info->lock);
-    for(tmpfs_file_t* file = info->files; file != nullptr; file = file->next) {
-        if(string_compare(file->name, name) == 0) {
-            spinlock_unlock(&info->lock);
-            return file;
-        }
-    }
+    tmpfs_file_t* file = tmpfs_find_file_locked(info, name);
     spinlock_unlock(&info->lock);
-    return nullptr;
+    return file;
 }
 
 static vfs_node_t* tmpfs_create_file_node(vfs_t* vfs, tmpfs_file_t* file) {
@@ -262,6 +269,59 @@ static vfs_result_t tmpfs_dir_create(vfs_node_t* node, const char* name, vfs_nod
     return VFS_RESULT_OK;
 }
 
+static vfs_result_t tmpfs_dir_rename(vfs_node_t* old_dir, const char* old_name, vfs_node_t* new_dir, const char* new_name) {
+    tmpfs_info_t* info = old_dir->private_data;
+
+    if(new_dir->private_data != info)
+        return VFS_RESULT_ERR_UNSUPPORTED;
+
+    spinlock_lock(&info->lock);
+
+    tmpfs_file_t* file = tmpfs_find_file_locked(info, old_name);
+    if(file == nullptr) {
+        spinlock_unlock(&info->lock);
+        return VFS_RESULT_ERR_NOT_FOUND;
+    }
+
+    if(string_compare(old_name, new_name) == 0) {
+        spinlock_unlock(&info->lock);
+        return VFS_RESULT_OK;
+    }
+
+    tmpfs_file_t* replaced = tmpfs_find_file_locked(info, new_name);
+    if(replaced == file) {
+        spinlock_unlock(&info->lock);
+        return VFS_RESULT_OK;
+    }
+
+    size_t new_length = string_length(new_name);
+    char* new_name_copy = heap_alloc(new_length + 1);
+    if(new_name_copy == nullptr) {
+        spinlock_unlock(&info->lock);
+        return VFS_RESULT_ERR_NO_SPACE;
+    }
+    memory_copy(new_name_copy, new_name, new_length + 1);
+
+    if(replaced != nullptr) {
+        tmpfs_file_t** link = &info->files;
+        while(*link != nullptr && *link != replaced) link = &(*link)->next;
+        if(*link == replaced)
+            *link = replaced->next;
+        replaced->next = nullptr;
+    }
+
+    heap_free(file->name, file->name_length + 1);
+    file->name = new_name_copy;
+    file->name_length = new_length;
+
+    spinlock_unlock(&info->lock);
+
+    if(replaced != nullptr && replaced->vfs_inode != nullptr)
+        vfs_inode_put(replaced->vfs_inode);
+
+    return VFS_RESULT_OK;
+}
+
 static vfs_result_t tmpfs_dir_attr(vfs_node_t* node, vfs_node_attr_t* out_attr) {
     tmpfs_info_t* info = node->private_data;
 
@@ -313,7 +373,11 @@ static vfs_result_t tmpfs_unmount(vfs_t* vfs) {
     tmpfs_file_t* file = info->files;
     while(file != nullptr) {
         tmpfs_file_t* next = file->next;
-        tmpfs_free_file(file);
+        if(file->vfs_inode != nullptr) {
+            vfs_inode_put(file->vfs_inode);
+        } else {
+            tmpfs_destroy_file(file);
+        }
         file = next;
     }
 
@@ -339,6 +403,7 @@ static vfs_node_ops_t g_tmpfs_dir_ops = {
     .lookup = tmpfs_dir_lookup,
     .read_dir = tmpfs_dir_read_dir,
     .create = tmpfs_dir_create,
+    .rename = tmpfs_dir_rename,
     .get_attributes = tmpfs_dir_attr,
 };
 

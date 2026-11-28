@@ -109,6 +109,8 @@ typedef enum : uint64_t {
     SYSCALL_FS_FACCESSAT = 60,
     SYSCALL_FS_KQUEUE = 61,
     SYSCALL_FS_KEVENT = 62,
+    SYSCALL_FS_RENAME = 63,
+    SYSCALL_FS_RENAMEAT = 64,
 
     SYSCALL_HIGHEST_NR
 } syscall_nr_t;
