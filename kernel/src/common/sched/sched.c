@@ -235,14 +235,24 @@ void sched_yield_internal(thread_state_t yield_state) {
 
     thread_t* next = sched_next_thread(&CPU_LOCAL_GET_SELF()->scheduler);
 
+    if(next == current) {
+        if(yield_state == THREAD_STATE_DYING) {
+            next = nullptr;
+        } else {
+            /// The thread was woken before it yielded, it must continue running instead of switching to itself
+            ATOMIC_STORE(&current->sched.state, THREAD_STATE_RUNNING, ATOMIC_SEQ_CST);
+            next = nullptr;
+        }
+    }
+
     // If we have no next thread, and the current thread is ready to run, we can just continue running the current thread
-    if(next == nullptr && current != CPU_LOCAL_READ(scheduler.idle_thread) && yield_state != THREAD_STATE_READY)
+    if(next == nullptr && current != CPU_LOCAL_READ(scheduler.idle_thread) && yield_state != THREAD_STATE_READY && (yield_state == THREAD_STATE_DYING || ATOMIC_LOAD(&current->sched.state, ATOMIC_ACQUIRE) != THREAD_STATE_RUNNING))
         next = CPU_LOCAL_READ(scheduler.idle_thread);
     if(next != nullptr) {
         assert(current != next);
         sched_arch_context_switch(current, next, yield_state);
     } else {
-        assert(yield_state == THREAD_STATE_READY);
+        assert(yield_state == THREAD_STATE_READY || (yield_state != THREAD_STATE_DYING && ATOMIC_LOAD(&current->sched.state, ATOMIC_ACQUIRE) == THREAD_STATE_RUNNING));
     }
 
     if(wait_cleanup) {
