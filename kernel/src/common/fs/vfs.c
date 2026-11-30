@@ -1,3 +1,4 @@
+#include <common/assert.h>
 #include <common/fs/dentry.h>
 #include <common/fs/io.h>
 #include <common/fs/vfs.h>
@@ -227,6 +228,8 @@ vfs_result_t vfs_root_node(vfs_node_t** out_root_node) {
  * @note Vnodes without an inode (devices, directories, ...) fall through to the fs's own perform_io
  */
 static vfs_result_t node_perform_io_locked(vfs_node_t* node, io_request_t* request) {
+    assert_lock_held(&node->lock);
+
     if(node->inode != nullptr) {
         if(request->type == IO_REQUEST_READ) {
             size_t read = 0;

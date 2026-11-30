@@ -2,6 +2,7 @@
 // https://git.evalyngoemer.com/evalynOS/evalynOS/src/commit/ee92dac22b5567f597cce3c36dba44af0b87222b/kernel/src/arch/x86_64/drivers/uart16550.c
 
 #include <common/arch.h>
+#include <common/assert.h>
 #include <common/hardware/uart16550.h>
 #include <common/interrupts/dpc.h>
 #include <common/log.h>
@@ -210,6 +211,8 @@ int uart16550_data_ready(uart16550_t* uart) {
 
 /// @note Must be called with uart->hw_lock held
 static void uart16550_update_interrupts_lockless(uart16550_t* uart) {
+    assert_spinlock_held(&uart->hw_lock);
+
     uint8_t setting = 0;
     if(uart->rx_interrupt_enabled)
         setting |= SERIAL_IER_RX;
@@ -234,6 +237,8 @@ static size_t uart16550_tx_next(size_t index) {
 /// @return True if the ring became empty, which requires deferred signalling
 /// @note Must be called with uart->tx_lock held
 static bool uart16550_drain_tx_lockless(uart16550_t* uart) {
+    assert_spinlock_held(&uart->tx_lock);
+
     uint8_t burst[SERIAL_FIFO_DEPTH];
 
     while(true) {
@@ -280,6 +285,8 @@ static void uart16550_tx_drained_dpc_handler(void* ctx) {
 
 /// @note Must be called with uart->tx_lock held
 static void uart16550_enqueue_lockless(uart16550_t* uart, uint8_t c) {
+    assert_spinlock_held(&uart->tx_lock);
+
     size_t head = ATOMIC_LOAD(&uart->tx_head, ATOMIC_RELAXED);
     size_t next = uart16550_tx_next(head);
     if(next == ATOMIC_LOAD(&uart->tx_tail, ATOMIC_ACQUIRE)) {
@@ -297,6 +304,8 @@ static void uart16550_enqueue_lockless(uart16550_t* uart, uint8_t c) {
 
 /// @note Must be called with uart->tx_lock held
 static void uart16550_polled_write_lockless(uart16550_t* uart, uint8_t c) {
+    assert_spinlock_held(&uart->tx_lock);
+
     for(int i = 0; i < 100000; i++) {
         if(uart16550_transmit_empty(uart)) {
             break;
@@ -308,6 +317,8 @@ static void uart16550_polled_write_lockless(uart16550_t* uart, uint8_t c) {
 
 /// @note Must be called with uart->tx_lock held
 static bool uart16550_write_lockless(uart16550_t* uart, uint8_t c) {
+    assert_spinlock_held(&uart->tx_lock);
+
     if(g_uart16550_async_tx) {
         uart16550_enqueue_lockless(uart, c);
         return uart16550_drain_tx_lockless(uart);

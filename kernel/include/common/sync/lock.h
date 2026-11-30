@@ -4,7 +4,9 @@
 #include <common/sync/wait_obj.h>
 #include <lib/list.h>
 
-#define LOCK_INIT ((lock_t) { .state = LOCK_STATE_UNLOCKED, .lock = SPINLOCK_NO_INT_INIT, .wait_obj = WAIT_OBJ_INIT_SYNCHRONIZATION() })
+typedef struct thread thread_t;
+
+#define LOCK_INIT ((lock_t) { .state = LOCK_STATE_UNLOCKED, .lock = SPINLOCK_NO_INT_INIT, .owner = nullptr, .wait_obj = WAIT_OBJ_INIT_SYNCHRONIZATION() })
 
 typedef enum {
     LOCK_STATE_UNLOCKED,
@@ -16,9 +18,16 @@ typedef struct {
     spinlock_no_int_t lock;
     lock_state_t state;
 
+    ATOMIC thread_t* owner;
     ATOMIC size_t waiters;
     wait_obj_t wait_obj;
 } lock_t;
+
+/// @brief Checks whether a lock is held by the current thread
+bool lock_is_held_by_current_thread(const lock_t* lock); // NOLINT
+
+/// @brief Asserts that the current thread holds the given lock
+#define assert_lock_held(lock) assert(lock_is_held_by_current_thread(lock)) // NOLINT
 
 /**
  * @brief Acquire lock

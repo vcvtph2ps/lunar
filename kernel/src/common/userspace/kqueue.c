@@ -1,3 +1,4 @@
+#include <common/assert.h>
 #include <common/sched/sched.h>
 #include <common/sync/spinlock.h>
 #include <common/sync/wait_obj.h>
@@ -67,6 +68,8 @@ typedef struct {
 
 /// @note Must be called with queue->lock held
 static bool kqueue_knote_present_lockless(kqueue_t* queue, kqueue_event_t* knote) {
+    assert_spinlock_held(&queue->lock);
+
     LIST_FOR_EACH(&queue->events, node) {
         if(CONTAINER_OF(node, kqueue_event_t, queue_node) == knote) {
             return true;
@@ -77,6 +80,9 @@ static bool kqueue_knote_present_lockless(kqueue_t* queue, kqueue_event_t* knote
 
 /// @note Must be called with knote->file->kq_lock and knote->queue->lock held
 static void kqueue_destroy_event_lockless(kqueue_event_t* knote) {
+    assert_spinlock_held(&knote->file->kq_lock);
+    assert_spinlock_held(&knote->queue->lock);
+
     list_node_delete(&knote->queue->events, &knote->queue_node);
     list_node_delete(&knote->file->kq_knotes, &knote->file_node);
     heap_free(knote, sizeof(kqueue_event_t));
@@ -84,6 +90,8 @@ static void kqueue_destroy_event_lockless(kqueue_event_t* knote) {
 
 /// @note Must be called with queue->lock held
 static kqueue_event_t* kqueue_find_event_lockless(kqueue_t* queue, uint64_t ident, int16_t filter) {
+    assert_spinlock_held(&queue->lock);
+
     LIST_FOR_EACH(&queue->events, node) {
         kqueue_event_t* knote = CONTAINER_OF(node, kqueue_event_t, queue_node);
         if(knote->ident == ident && knote->filter == filter) {

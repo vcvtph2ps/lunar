@@ -1,3 +1,4 @@
+#include <common/assert.h>
 #include <common/fs/devfs.h>
 #include <common/fs/io.h>
 #include <common/fs/vfs.h>
@@ -121,6 +122,8 @@ static bool tty_pending_empty(const tty_t* tty) {
 
 /// @note Must hold the tty lock
 static void tty_emit_lockless(tty_t* tty, uint8_t c) {
+    assert_lock_held(&tty->lock);
+
     if(tty->on_write == nullptr) {
         return;
     }
@@ -196,6 +199,8 @@ void tty_recv_generic(void* ctx, char c) {
 /// @brief Echo a single byte to the output if enabled
 /// @note Must hold the tty lock
 static void tty_echo(tty_t* tty, uint8_t c) {
+    assert_lock_held(&tty->lock);
+
     if(!tty->current_mode.echo) {
         return;
     }
@@ -205,6 +210,8 @@ static void tty_echo(tty_t* tty, uint8_t c) {
 /// @brief Echo a control character as ^X if enabled
 /// @note Must hold the tty lock
 static void tty_echo_ctrl(tty_t* tty, uint8_t c) {
+    assert_lock_held(&tty->lock);
+
     if(!tty->current_mode.echo || !tty->current_mode.echo_ctrl) {
         return;
     }
@@ -216,6 +223,8 @@ static void tty_echo_ctrl(tty_t* tty, uint8_t c) {
 /// @brief Echo a line ending, moving the cursor back to column 0 on the next line
 /// @note Must hold the tty lock
 static void tty_echo_newline(tty_t* tty) {
+    assert_lock_held(&tty->lock);
+
     if(!tty->current_mode.echo) {
         return;
     }
@@ -246,6 +255,8 @@ static int tty_echo_cols(uint8_t c) {
 
 /// @note Must hold the tty lock
 static bool tty_put_raw(tty_t* tty, uint8_t c) {
+    assert_lock_held(&tty->lock);
+
     if(tty_full(tty)) {
         return false;
     }
@@ -256,6 +267,8 @@ static bool tty_put_raw(tty_t* tty, uint8_t c) {
 
 /// @note Must hold the tty lock. erases the last pending byte, undoing its echo
 static void tty_erase_one(tty_t* tty) {
+    assert_lock_held(&tty->lock);
+
     if(tty_pending_empty(tty)) {
         return;
     }
@@ -274,6 +287,8 @@ static void tty_erase_one(tty_t* tty) {
 
 /// @note Must hold the tty lock
 static void tty_erase_char(tty_t* tty) {
+    assert_lock_held(&tty->lock);
+
     if(tty_pending_empty(tty)) {
         tty_echo(tty, '\a');
         return;
@@ -283,6 +298,8 @@ static void tty_erase_char(tty_t* tty) {
 
 /// @note Must hold the tty lock
 static void tty_kill_line(tty_t* tty) {
+    assert_lock_held(&tty->lock);
+
     while(!tty_pending_empty(tty)) {
         tty_erase_one(tty);
     }
@@ -290,6 +307,8 @@ static void tty_kill_line(tty_t* tty) {
 
 /// @note Must hold the tty lock
 static void tty_erase_word(tty_t* tty) {
+    assert_lock_held(&tty->lock);
+
     if(tty_pending_empty(tty)) {
         tty_echo(tty, '\a');
         return;
@@ -312,6 +331,8 @@ static void tty_erase_word(tty_t* tty) {
 
 /// @note Must hold the tty lock
 static void tty_handle_eof(tty_t* tty) {
+    assert_lock_held(&tty->lock);
+
     if(tty_pending_empty(tty)) {
         tty->eof = true;
         return;
@@ -323,6 +344,8 @@ static void tty_handle_eof(tty_t* tty) {
 
 /// @note Must hold the tty lock
 static void tty_handle_intr(tty_t* tty, uint8_t c) {
+    assert_lock_held(&tty->lock);
+
     tty_kill_line(tty);
     tty_echo_ctrl(tty, c);
     tty_echo_newline(tty);
@@ -398,6 +421,8 @@ bool tty_put(tty_t* tty, uint8_t c) {
 
 /// @note Must hold the tty lock, only consumes bytes up to commit
 static bool tty_read_lockless(tty_t* tty, uint8_t* c) {
+    assert_lock_held(&tty->lock);
+
     if(!tty_readable(tty)) {
         return false;
     }

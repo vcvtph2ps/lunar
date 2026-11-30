@@ -14,15 +14,21 @@ static bool try_lock(lock_t* lock) {
     return ATOMIC_COMPARE_EXCHANGE_STRONG(&lock->state, &state, LOCK_STATE_LOCKED, ATOMIC_ACQ_REL, ATOMIC_RELAXED);
 }
 
+bool lock_is_held_by_current_thread(const lock_t* lock) {
+    return ATOMIC_LOAD(&lock->owner, ATOMIC_RELAXED) == sched_arch_thread_current();
+}
+
 void lock_acquire(lock_t* lock) {
     sched_preempt_disable();
     if(EXPECT_LIKELY(try_lock(lock))) {
+        ATOMIC_STORE(&lock->owner, sched_arch_thread_current(), ATOMIC_RELAXED);
         sched_preempt_enable();
         return;
     }
 
     for(int i = 0; i < 50; i++) {
         if(EXPECT_LIKELY(try_lock(lock))) {
+            ATOMIC_STORE(&lock->owner, sched_arch_thread_current(), ATOMIC_RELAXED);
             sched_preempt_enable();
             return;
         }
@@ -44,9 +50,13 @@ void lock_acquire(lock_t* lock) {
 
     spinlock_noint_unlock(&lock->lock, previous_state);
     sched_preempt_enable();
+    ATOMIC_STORE(&lock->owner, sched_arch_thread_current(), ATOMIC_RELAXED);
 }
 
 void lock_release(lock_t* lock) {
+    assert(lock_is_held_by_current_thread(lock) && "lock is not held by the current thread");
+    ATOMIC_STORE(&lock->owner, nullptr, ATOMIC_RELAXED);
+
     sched_preempt_disable();
     lock_state_t state = LOCK_STATE_LOCKED;
     if(EXPECT_LIKELY(ATOMIC_COMPARE_EXCHANGE_STRONG(&lock->state, &state, LOCK_STATE_UNLOCKED, ATOMIC_ACQ_REL, ATOMIC_RELAXED))) {

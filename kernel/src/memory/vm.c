@@ -74,6 +74,8 @@ static vm_region_t* find_region(vm_address_space_t* address_space, uintptr_t add
  * @warning Assumes address space lock is acquired
  */
 static bool find_hole_aligned(vm_address_space_t* address_space, uintptr_t address, size_t length, size_t align, uintptr_t* hole) {
+    assert_spinlock_held(&address_space->lock);
+
     uintptr_t aligned = ALIGN_UP(address, align);
     if(segment_in_bounds(aligned, length, address_space->start, address_space->end) && find_region(address_space, aligned, length) == nullptr) {
         *hole = aligned;
@@ -104,6 +106,8 @@ static bool find_hole_aligned(vm_address_space_t* address_space, uintptr_t addre
  * @warning Assumes address space lock is acquired
  */
 static bool find_hole(vm_address_space_t* address_space, uintptr_t address, size_t length, size_t align, uintptr_t* hole) {
+    assert_spinlock_held(&address_space->lock);
+
     size_t candidates[3];
     size_t count = 0;
 

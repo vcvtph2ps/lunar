@@ -1,8 +1,18 @@
 #pragma once
 #include <common/arch.h>
+#include <common/assert.h>
 #include <common/interrupts/interrupt.h>
 #include <lib/helpers.h>
 #include <stdint.h>
+
+/// @brief Owner value used when a spinlock is not held
+#define SPINLOCK_OWNER_NONE 0
+
+/// @brief Checks whether a spinlock is held by the current CPU
+#define spinlock_is_held_by_self(lock) (ATOMIC_LOAD(&(lock)->owner, ATOMIC_RELAXED) == (uint32_t) arch_get_core_id() + 1) // NOLINT
+
+/// @brief Asserts that the current CPU holds the given spinlock
+#define assert_spinlock_held(lock) assert(spinlock_is_held_by_self(lock)) // NOLINT
 
 /**
  * @brief A spinlock that disables preemption on acquire and restores it on release
@@ -10,6 +20,7 @@
  */
 typedef struct {
     ATOMIC uint32_t lock;
+    ATOMIC uint32_t owner;
 } spinlock_t;
 
 /**
@@ -18,6 +29,7 @@ typedef struct {
  */
 typedef struct {
     ATOMIC uint32_t lock;
+    ATOMIC uint32_t owner;
 } spinlock_no_dpc_t;
 
 /**
@@ -26,6 +38,7 @@ typedef struct {
  */
 typedef struct {
     ATOMIC uint32_t lock;
+    ATOMIC uint32_t owner;
 } spinlock_no_int_t;
 
 #define SPINLOCK_INIT ((spinlock_t) { 0 })

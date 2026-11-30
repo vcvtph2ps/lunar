@@ -1,3 +1,4 @@
+#include <common/assert.h>
 #include <common/interrupts/interrupt.h>
 #include <common/sched/sched.h>
 #include <common/sched/thread.h>
@@ -93,6 +94,8 @@ bool wait_obj_is_signaled(wait_obj_t* obj) {
 }
 
 bool wait_obj_try_consume(wait_obj_t* obj) {
+    assert_spinlock_held(&obj->lock);
+
     bool success = false;
 
     switch(obj->type) {

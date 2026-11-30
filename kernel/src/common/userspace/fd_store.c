@@ -1,3 +1,4 @@
+#include <common/assert.h>
 #include <common/fs/vfs.h>
 #include <common/sync/spinlock.h>
 #include <common/userspace/fd_store.h>
@@ -149,6 +150,8 @@ fd_store_t* fd_store_clone(fd_store_t* parent_store) {
 /// @brief Grows the descriptor table so that it can hold at least min_capacity entries
 /// @note The caller must hold store->lock
 static bool fd_store_resize_lockless(fd_store_t* store, size_t min_capacity) {
+    assert_spinlock_held(&store->lock);
+
     if(min_capacity <= store->fds_elements_count) {
         return true;
     }
@@ -260,6 +263,8 @@ syscall_ret_t fd_store_get_access(fd_store_t* store, uint32_t fd, fd_store_acces
 /// @note the files reference must be dropped once the store lock is released
 /// @note The caller must hold store->lock
 static fd_store_file_t* fd_store_free_fd_lockless(fd_store_t* store, uint32_t fd) {
+    assert_spinlock_held(&store->lock);
+
     if(fd >= store->fds_elements_count || !bitmap_get(store->bitmap, fd)) {
         return nullptr;
     }

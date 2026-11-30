@@ -53,6 +53,8 @@ static void slab_cache_destroy_slab(slab_cache_t* cache, slab_t* slab) {
 
 /// @safety: Assumes cache->slab_lock is held, **will** try to unlock it if required
 static void* slab_cache_alloc_from_slab_lockless(slab_cache_t* cache) {
+    assert_spinlock_held(&cache->slab_lock);
+
     if(cache->slab_partial_list.count == 0) {
         if(cache->slab_empty) {
             list_push(&cache->slab_partial_list, &cache->slab_empty->list_node);
@@ -108,6 +110,8 @@ static size_t slab_cache_alloc_many_from_slab(slab_cache_t* cache, void** object
 
 /// @safety: Assumes cache->slab_lock is held
 static void slab_cache_free_to_slab_lockless(slab_cache_t* cache, void* object) {
+    assert_spinlock_held(&cache->slab_lock);
+
     slab_t* slab = (slab_t*) (ALIGN_DOWN((uintptr_t) object, cache->slab_align) + cache->slab_size - sizeof(slab_t));
     assert(slab->cache == cache);
 

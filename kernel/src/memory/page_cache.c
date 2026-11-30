@@ -1,4 +1,5 @@
 #include <common/arch.h>
+#include <common/assert.h>
 #include <common/log.h>
 #include <lib/helpers.h>
 #include <lib/string.h>
@@ -48,6 +49,8 @@ static bool page_cache_equal(const hashmap_node_t* node, const void* key) {
 
 /// @safety: Assumes the page cache lock is held
 static page_cache_page_t* page_cache_find_locked(vfs_page_cache_object_t* object, uint64_t index) {
+    assert_spinlock_held(&g_page_cache_lock);
+
     page_cache_key_t key = { .object = object, .index = index };
 
     hashmap_node_t* node = hashmap_find(&g_page_cache, &key);
@@ -71,6 +74,8 @@ static uint32_t page_cache_map_count(uintptr_t physical) {
 
 /// @safety: Assumes the page cache lock is held
 static void page_cache_lru_remove_locked(page_cache_page_t* page) {
+    assert_spinlock_held(&g_page_cache_lock);
+
     if(!page->in_lru)
         return;
 
@@ -80,6 +85,8 @@ static void page_cache_lru_remove_locked(page_cache_page_t* page) {
 
 /// @safety: Assumes the page cache lock is held
 static void page_cache_lru_push_locked(page_cache_page_t* page) {
+    assert_spinlock_held(&g_page_cache_lock);
+
     if(page->in_lru)
         return;
 
@@ -99,6 +106,8 @@ vfs_page_cache_object_t* page_cache_object_create(void* context, page_cache_fill
 
 /// @safety: Assumes the page cache lock is held
 static void page_cache_writeback_page_locked(page_cache_page_t* page) {
+    assert_spinlock_held(&g_page_cache_lock);
+
     if(!ATOMIC_LOAD(&page->dirty, ATOMIC_ACQUIRE))
         return;
 
