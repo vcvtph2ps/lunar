@@ -12,6 +12,10 @@ typedef struct {
     uint32_t c_obaud; // Output baud rate
 } uapi_termios_t;
 
+/* bitwise constants for c_oflag in struct termios */
+#define UAPI_TERMIOS_OPOST 0x0001
+#define UAPI_TERMIOS_ONLCR 0x0004
+
 /* bitwise constants for c_lflag in struct termios */
 #define UAPI_TERMIOS_ISIG 0x0001
 #define UAPI_TERMIOS_ICANON 0x0002

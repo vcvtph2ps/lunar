@@ -1,4 +1,5 @@
 #include <nanoprintf/nanoprintf.h>
+#include <stdbool.h>
 
 ///
 #include <common/arch.h>
@@ -41,6 +42,7 @@ typedef struct {
     size_t sink_count;
     char buffer[LOG_FORMAT_BUFFER_SIZE];
     size_t length;
+    bool last_was_cr;
 } log_print_ctx_t;
 
 static void log_flush_ctx(log_print_ctx_t* ctx) {
@@ -65,8 +67,7 @@ static void log_flush_ctx(log_print_ctx_t* ctx) {
 
 static void log_buffer_char(int c, void* pctx) {
     log_print_ctx_t* ctx = pctx;
-
-    if(c == '\n') {
+    if(c == '\n' && !ctx->last_was_cr) {
         if(ctx->length == sizeof(ctx->buffer)) {
             log_flush_ctx(ctx);
         }
@@ -77,6 +78,7 @@ static void log_buffer_char(int c, void* pctx) {
         log_flush_ctx(ctx);
     }
     ctx->buffer[ctx->length++] = (char) c;
+    ctx->last_was_cr = c == '\r';
 }
 
 void log_vprint_lockless(log_level_t level, const char* fmt, va_list val) {
@@ -96,6 +98,7 @@ void log_vprint_lockless(log_level_t level, const char* fmt, va_list val) {
         .selected_sinks = selected_sinks,
         .sink_count = selected_sink_count,
         .length = 0,
+        .last_was_cr = false,
     };
 
     npf_vpprintf(log_buffer_char, &ctx, fmt, val);

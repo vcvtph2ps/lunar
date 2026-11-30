@@ -1,7 +1,10 @@
 #pragma once
 
 #include <common/hardware/io.h>
+#include <common/interrupts/dpc.h>
 #include <common/interrupts/interrupt.h>
+#include <common/sync/spinlock.h>
+#include <common/sync/wait_obj.h>
 #include <lib/list.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -9,6 +12,7 @@
 
 /// @brief Size of the ring buffer
 #define UART16550_RX_BUFFER_SIZE 256
+#define UART16550_TX_BUFFER_SIZE 8192
 
 /// @brief Divisor values for the standard baud rates
 #define UART16550_DIVISOR_115200 1
@@ -40,6 +44,24 @@ typedef struct uart16550 {
     uint8_t rx_buffer[UART16550_RX_BUFFER_SIZE];
     size_t rx_head;
     size_t rx_tail;
+
+    /// @brief Protects the software TX ring
+    spinlock_no_int_t tx_lock;
+
+    uint8_t tx_buffer[UART16550_TX_BUFFER_SIZE];
+    size_t tx_head;
+    size_t tx_tail;
+
+    /// @brief Protects only the interrupt enable register bits
+    spinlock_no_int_t hw_lock;
+
+    bool rx_interrupt_enabled;
+    bool tx_interrupt_enabled;
+
+    /// @brief Signalled whenever the TX ring becomes empty
+    wait_obj_t tx_drained;
+    dpc_t* tx_dpc;
+    dpc_t* tx_drained_dpc;
 
     list_node_t uart_list_node;
 } uart16550_t;
@@ -100,8 +122,16 @@ void uart16550_set_default(uart16550_t* uart);
 [[nodiscard]] int uart16550_data_ready(uart16550_t* uart);
 
 
-/// @brief Transmits a single byte, translating '\n' into '\r\n'
+/// @brief Transmits a single byte
+/// @note Bytes are dropped if the TX ring is full
 void uart16550_send(uart16550_t* uart, char c);
+
+/// @brief Transmits bytes
+void uart16550_send_str(uart16550_t* uart, const char* s, size_t len);
+
+/// @brief Waits until the TX ring and the hardware FIFO are empty
+/// @note Must be called from thread context
+void uart16550_flush(uart16550_t* uart);
 
 /**
  * @brief Reads a byte from the FIFO if one is available

@@ -31,6 +31,7 @@
 #define SERIAL_FIFO_ENABLE 0x01 // bit 0 set
 #define SERIAL_FIFO_RX_FLUSH 0x02 // bit 1 set
 #define SERIAL_FIFO_TX_FLUSH 0x04 // bit 2 set
+#define SERIAL_FIFO_DEPTH 16
 
 /* Line Control Register */
 #define SERIAL_LCR_8BIT 0x03 // bit 0 & 1 set
@@ -47,11 +48,25 @@
 #define SERIAL_DLAB_BIT 0x80
 #define SERIAL_DATA_READY_BIT 0x01
 #define SERIAL_TX_EMPTY_BIT 0x20
+#define SERIAL_TX_IDLE_BIT 0x40
+
+/* Interrupt Enable Register */
+#define SERIAL_IER_RX 0x01
+#define SERIAL_IER_TX 0x02
+
+/* Interrupt Identification Register */
+#define SERIAL_IIR_PENDING 0x01
+#define SERIAL_IIR_SOURCE_MASK 0x0E
+#define SERIAL_IIR_TX_EMPTY 0x02
+
 #define SERIAL_TEST_MAGIC 0x69
 #define SERIAL_TEST_RETRIES 5
 
 uart16550_t* g_uart16550_default = nullptr;
 bool g_uart16550_works = false;
+
+/// @brief Once the receive worker and interrupts are running, tx is queued instead of busy waiting for the UART to drain
+static volatile bool g_uart16550_async_tx = false;
 
 list_t g_uart16550_list = LIST_INIT;
 
@@ -66,6 +81,14 @@ static void serial_reg_write(const io_region_t* io, uint8_t reg, uint8_t value) 
     io_wait(io);
     io_write8(io, reg, value);
     io_wait(io);
+}
+
+static uint8_t uart_reg_read(const uart16550_t* uart, uint8_t reg) {
+    return io_read8(&uart->io, reg);
+}
+
+static void uart_reg_write(const uart16550_t* uart, uint8_t reg, uint8_t value) {
+    io_write8(&uart->io, reg, value);
 }
 
 static void serial_set_dlab(const io_region_t* io, bool setting) {
@@ -146,6 +169,13 @@ bool uart16550_init(uart16550_t* uart, uint16_t divisor) {
 
     uart->rx_head = 0;
     uart->rx_tail = 0;
+    uart->tx_head = 0;
+    uart->tx_tail = 0;
+    uart->rx_interrupt_enabled = false;
+    uart->tx_interrupt_enabled = false;
+    uart->tx_drained = WAIT_OBJ_INIT_SYNCHRONIZATION();
+    uart->tx_dpc = nullptr;
+    uart->tx_drained_dpc = nullptr;
     return true;
 }
 
@@ -171,26 +201,181 @@ void uart16550_set_default(uart16550_t* uart) {
 }
 
 int uart16550_transmit_empty(uart16550_t* uart) {
-    return serial_reg_read(&uart->io, SERIAL_LINE_INFO) & SERIAL_TX_EMPTY_BIT;
+    return uart_reg_read(uart, SERIAL_LINE_INFO) & SERIAL_TX_EMPTY_BIT;
 }
 
 int uart16550_data_ready(uart16550_t* uart) {
-    uint8_t data = serial_reg_read(&uart->io, SERIAL_LINE_INFO) & SERIAL_DATA_READY_BIT;
-    return data;
+    return uart_reg_read(uart, SERIAL_LINE_INFO) & SERIAL_DATA_READY_BIT;
 }
 
-void uart16550_send(uart16550_t* uart, char c) {
-    if(c == '\n') {
-        uart16550_send(uart, '\r');
+/// @note Must be called with uart->hw_lock held
+static void uart16550_update_interrupts_lockless(uart16550_t* uart) {
+    uint8_t setting = 0;
+    if(uart->rx_interrupt_enabled)
+        setting |= SERIAL_IER_RX;
+    if(uart->tx_interrupt_enabled)
+        setting |= SERIAL_IER_TX;
+    serial_set_interrupts(&uart->io, setting);
+}
+
+static void uart16550_set_tx_interrupt(uart16550_t* uart, bool enabled) {
+    arch_interrupt_state_t state = spinlock_noint_lock(&uart->hw_lock);
+    if(uart->tx_interrupt_enabled != enabled) {
+        uart->tx_interrupt_enabled = enabled;
+        uart16550_update_interrupts_lockless(uart);
+    }
+    spinlock_noint_unlock(&uart->hw_lock, state);
+}
+
+static size_t uart16550_tx_next(size_t index) {
+    return (index + 1) % UART16550_TX_BUFFER_SIZE;
+}
+
+/// @return True if the ring became empty, which requires deferred signalling
+/// @note Must be called with uart->tx_lock held
+static bool uart16550_drain_tx_lockless(uart16550_t* uart) {
+    uint8_t burst[SERIAL_FIFO_DEPTH];
+
+    while(true) {
+        size_t tail = ATOMIC_LOAD(&uart->tx_tail, ATOMIC_RELAXED);
+        if(tail == ATOMIC_LOAD(&uart->tx_head, ATOMIC_ACQUIRE)) {
+            uart16550_set_tx_interrupt(uart, false);
+            return true;
+        }
+
+        if(!uart16550_transmit_empty(uart)) {
+            uart16550_set_tx_interrupt(uart, true);
+            return false;
+        }
+
+        size_t count = 0;
+        while(count < SERIAL_FIFO_DEPTH && tail != ATOMIC_LOAD(&uart->tx_head, ATOMIC_ACQUIRE)) {
+            burst[count++] = uart->tx_buffer[tail];
+            tail = uart16550_tx_next(tail);
+        }
+
+        for(size_t i = 0; i < count; i++) {
+            uart_reg_write(uart, SERIAL_TX_BUFF, burst[i]);
+        }
+        ATOMIC_STORE(&uart->tx_tail, tail, ATOMIC_RELEASE);
+    }
+}
+
+static void uart16550_tx_dpc_handler(void* ctx) {
+    uart16550_t* uart = (uart16550_t*) ctx;
+    arch_interrupt_state_t state = spinlock_noint_lock(&uart->tx_lock);
+    bool drained = uart16550_drain_tx_lockless(uart);
+    spinlock_noint_unlock(&uart->tx_lock, state);
+
+    // DPC context may use the wait object directly
+    if(drained) {
+        wait_obj_signal(&uart->tx_drained, 1);
+    }
+}
+
+static void uart16550_tx_drained_dpc_handler(void* ctx) {
+    uart16550_t* uart = (uart16550_t*) ctx;
+    wait_obj_signal(&uart->tx_drained, 1);
+}
+
+/// @note Must be called with uart->tx_lock held
+static void uart16550_enqueue_lockless(uart16550_t* uart, uint8_t c) {
+    size_t head = ATOMIC_LOAD(&uart->tx_head, ATOMIC_RELAXED);
+    size_t next = uart16550_tx_next(head);
+    if(next == ATOMIC_LOAD(&uart->tx_tail, ATOMIC_ACQUIRE)) {
+        if(uart16550_transmit_empty(uart)) {
+            uart16550_drain_tx_lockless(uart);
+        }
+        if(next == ATOMIC_LOAD(&uart->tx_tail, ATOMIC_ACQUIRE)) {
+            return;
+        }
     }
 
+    uart->tx_buffer[head] = c;
+    ATOMIC_STORE(&uart->tx_head, next, ATOMIC_RELEASE);
+}
+
+/// @note Must be called with uart->tx_lock held
+static void uart16550_polled_write_lockless(uart16550_t* uart, uint8_t c) {
     for(int i = 0; i < 100000; i++) {
         if(uart16550_transmit_empty(uart)) {
             break;
         }
         arch_spin_hint();
     }
-    serial_reg_write(&uart->io, SERIAL_TX_BUFF, (uint8_t) c);
+    uart_reg_write(uart, SERIAL_TX_BUFF, c);
+}
+
+/// @note Must be called with uart->tx_lock held
+static bool uart16550_write_lockless(uart16550_t* uart, uint8_t c) {
+    if(g_uart16550_async_tx) {
+        uart16550_enqueue_lockless(uart, c);
+        return uart16550_drain_tx_lockless(uart);
+    }
+
+    uart16550_polled_write_lockless(uart, c);
+    return false;
+}
+
+void uart16550_send(uart16550_t* uart, char c) {
+    if(uart == nullptr) {
+        return;
+    }
+
+    arch_interrupt_state_t state = spinlock_noint_lock(&uart->tx_lock);
+    bool drained = uart16550_write_lockless(uart, (uint8_t) c);
+    spinlock_noint_unlock(&uart->tx_lock, state);
+
+    if(drained && uart->tx_drained_dpc != nullptr) {
+        dpc_queue(uart->tx_drained_dpc);
+    }
+}
+
+void uart16550_send_str(uart16550_t* uart, const char* s, size_t len) {
+    if(uart == nullptr || s == nullptr || len == 0) {
+        return;
+    }
+
+    arch_interrupt_state_t state = spinlock_noint_lock(&uart->tx_lock);
+    for(size_t i = 0; i < len; i++) {
+        if(g_uart16550_async_tx) {
+            uart16550_enqueue_lockless(uart, (uint8_t) s[i]);
+        } else {
+            uart16550_polled_write_lockless(uart, (uint8_t) s[i]);
+        }
+    }
+    bool drained = g_uart16550_async_tx && uart16550_drain_tx_lockless(uart);
+    spinlock_noint_unlock(&uart->tx_lock, state);
+
+    if(drained && uart->tx_drained_dpc != nullptr) {
+        dpc_queue(uart->tx_drained_dpc);
+    }
+}
+
+void uart16550_flush(uart16550_t* uart) {
+    if(uart == nullptr) {
+        return;
+    }
+
+    const uint8_t idle = SERIAL_TX_EMPTY_BIT | SERIAL_TX_IDLE_BIT;
+    if(!g_uart16550_async_tx) {
+        while((uart_reg_read(uart, SERIAL_LINE_INFO) & idle) != idle) {
+            arch_spin_hint();
+        }
+        return;
+    }
+
+    while(true) {
+        arch_interrupt_state_t state = spinlock_noint_lock(&uart->tx_lock);
+        bool empty = ATOMIC_LOAD(&uart->tx_head, ATOMIC_ACQUIRE) == ATOMIC_LOAD(&uart->tx_tail, ATOMIC_ACQUIRE);
+        spinlock_noint_unlock(&uart->tx_lock, state);
+
+        if(empty && (uart_reg_read(uart, SERIAL_LINE_INFO) & idle) == idle) {
+            return;
+        }
+
+        sched_wait_single(&uart->tx_drained, 100);
+    }
 }
 
 int uart16550_read(uart16550_t* uart) {
@@ -211,16 +396,14 @@ static void serial_sink(int c, void* ctx) {
 
 static void serial_sink_str(const char* s, size_t len, void* ctx) {
     (void) ctx;
-    if(g_uart16550_default == nullptr) {
-        return;
-    }
-    for(size_t i = 0; i < len; i++) {
-        uart16550_send(g_uart16550_default, s[i]);
-    }
+    uart16550_send_str(g_uart16550_default, s, len);
 }
 
 void uart16550_set_rx_interrupt(uart16550_t* uart, bool enabled) {
-    serial_set_interrupts(&uart->io, enabled ? 0x01 : 0x00);
+    arch_interrupt_state_t state = spinlock_noint_lock(&uart->hw_lock);
+    uart->rx_interrupt_enabled = enabled;
+    uart16550_update_interrupts_lockless(uart);
+    spinlock_noint_unlock(&uart->hw_lock, state);
 }
 
 bool uart16550_add_log_sink() {
@@ -244,6 +427,15 @@ static void uart16550_rx_dpc_handler(void* ctx) {
 }
 
 void uart16550_handle_interrupt(uart16550_t* uart) {
+    uint8_t iir = uart_reg_read(uart, SERIAL_INTR_INFO);
+    if((iir & SERIAL_IIR_PENDING) == 0 && (iir & SERIAL_IIR_SOURCE_MASK) == SERIAL_IIR_TX_EMPTY) {
+        /// mask tx and let the dpc drain the ring
+        uart16550_set_tx_interrupt(uart, false);
+        if(uart->tx_dpc != nullptr) {
+            dpc_queue(uart->tx_dpc);
+        }
+    }
+
     int c;
     while((c = uart16550_read(uart)) >= 0) {
         size_t head = ATOMIC_LOAD(&uart->rx_head, ATOMIC_RELAXED);
@@ -299,11 +491,26 @@ bool uart16550_start_rx_worker() {
         }
     }
 
+    if(g_uart16550_default->tx_dpc == nullptr) {
+        g_uart16550_default->tx_dpc = dpc_create(uart16550_tx_dpc_handler, g_uart16550_default);
+        if(g_uart16550_default->tx_dpc == nullptr) {
+            return false;
+        }
+    }
+
+    if(g_uart16550_default->tx_drained_dpc == nullptr) {
+        g_uart16550_default->tx_drained_dpc = dpc_create(uart16550_tx_drained_dpc_handler, g_uart16550_default);
+        if(g_uart16550_default->tx_drained_dpc == nullptr) {
+            return false;
+        }
+    }
+
     thread_t* thread = sched_arch_create_kernel_thread((virt_addr_t) uart16550_rx_thread);
     if(thread == nullptr) {
         return false;
     }
 
     sched_thread_schedule(thread);
+    g_uart16550_async_tx = true;
     return true;
 }

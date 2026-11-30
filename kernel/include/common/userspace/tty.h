@@ -12,13 +12,17 @@
 
 typedef struct {
     /// @brief Canonical/cooked mode, input is line buffered with line editing
-    bool canonical : 1;
+    bool canonical           : 1;
     /// @brief Echo input back to the output
-    bool echo      : 1;
+    bool echo                : 1;
     /// @brief Echo control characters as ^X
-    bool echo_ctrl : 1;
+    bool echo_ctrl           : 1;
     /// @brief Generate signals INTR, QUIT, [D]SUSP
-    bool signal    : 1;
+    bool signal              : 1;
+    /// @brief Enable output post-processing (OPOST)
+    bool output_post_process : 1;
+    /// @brief Translate bare LF to CRLF on output (ONLCR)
+    bool output_newline_cr   : 1;
 
     struct {
         uint8_t backspace; // defaults: ^H
@@ -61,8 +65,13 @@ typedef struct tty {
     /// @brief Terminal window size
     uapi_ioctls_winsize_t winsize;
 
+    /// @brief Set if we hit a CR in the previous output batch (for CRLF translation)
+    bool output_last_was_cr;
+
     /// @brief Called when a byte is written to the tty output (e.g. to forward to UART)
     void (*on_write)(void* ctx, uint8_t c);
+    /// @brief Called for whole writes
+    void (*on_write_bulk)(void* ctx, const uint8_t* buffer, size_t count);
     void* write_ctx;
 
     /// @brief Called after a batch of output has been written (e.g. to drain a framebuffer)
@@ -98,9 +107,15 @@ wait_obj_t* tty_get_poll_wait_obj(void* ctx, bool write);
 
 /**
  * @brief Write byte to tty output
- * @note Calls on_write if set
+ * @note Calls on_write if set, Applies output newline translation
  */
 bool tty_write(tty_t* tty, uint8_t c);
+
+/**
+ * @brief Write a buffer to tty output
+ * @note Applies output newline translation
+ */
+bool tty_write_bulk(tty_t* tty, const uint8_t* buffer, size_t count);
 
 /**
  * @brief Flush any buffered tty output
@@ -109,6 +124,7 @@ bool tty_write(tty_t* tty, uint8_t c);
 void tty_flush(tty_t* tty);
 
 /// @brief Puts a byte into the tty input buffer
+/// @note Doesn't wait for output to drain
 bool tty_put(tty_t* tty, uint8_t c);
 
 /// @brief Reads a byte from the tty input buffer, returns false if empty

@@ -1,149 +1,78 @@
-#include <nanoprintf/nanoprintf.h>
-
-///
 #include <common/arch.h>
 #include <common/framebuffer.h>
 #include <common/init.h>
-#include <common/log.h>
 #include <common/sync/spinlock.h>
-#include <flanterm.h>
-#include <flanterm_backends/fb.h>
 #include <lib/helpers.h>
 #include <lib/list.h>
 #include <lib/math.h>
 #include <lib/types.h>
-#include <memory/heap.h>
 #include <memory/pmm.h>
 #include <memory/vm.h>
 
-static void* log_fb_alloc(size_t size) {
-    if(size == 0) {
-        return nullptr;
-    }
-    return vm_map_anon(g_vm_global_address_space, VM_NO_HINT, ALIGN_UP(size, PAGE_SIZE_DEFAULT), VM_PROT_RW, VM_CACHE_NORMAL, VM_FLAG_NONE);
-}
-
-static void log_fb_free(void* pointer, size_t size) {
-    if(pointer == nullptr) {
-        return;
-    }
-    vm_unmap(g_vm_global_address_space, pointer, ALIGN_UP(size, PAGE_SIZE_DEFAULT));
-}
-
-typedef struct {
-    struct flanterm_context* ft_ctx;
+struct framebuffer {
+    framebuffer_mode_t mode;
+    size_t index;
     list_node_t node;
-} framebuffer_t;
+};
 
 static spinlock_no_int_t g_framebuffer_lock = SPINLOCK_NO_INT_INIT;
 static list_t g_framebuffer_list = LIST_INIT;
-static bool g_log_to_framebuffers = false;
+static size_t g_framebuffer_count = 0;
 
-static void framebuffer_sink(int c, void* ctx) {
-    (void) ctx;
-    if(!g_log_to_framebuffers)
-        return;
-    framebuffer_put_char(c);
+size_t framebuffer_get_count(void) {
+    return g_framebuffer_count;
 }
 
-static void framebuffer_sink_str(const char* s, size_t len, void* ctx) {
-    (void) ctx;
-    if(!g_log_to_framebuffers)
-        return;
-    framebuffer_put_string(s, len);
-}
-
-void framebuffer_flush(void) {
-    arch_memory_fence(ARCH_MEMORY_FENCE_STORE);
-}
-
-static void framebuffer_sink_flush(void* ctx) {
-    (void) ctx;
-    if(!g_log_to_framebuffers)
-        return;
-    framebuffer_flush();
-}
-
-void framebuffer_put_char(char c) {
+framebuffer_t* framebuffer_get(size_t index) {
     arch_interrupt_state_t state = spinlock_noint_lock(&g_framebuffer_lock);
 
     LIST_FOR_EACH(&g_framebuffer_list, node) {
         framebuffer_t* framebuffer = CONTAINER_OF(node, framebuffer_t, node);
-        if(c == '\n') {
-            flanterm_write(framebuffer->ft_ctx, "\r", 1);
+        if(framebuffer->index == index) {
+            spinlock_noint_unlock(&g_framebuffer_lock, state);
+            return framebuffer;
         }
-        flanterm_write(framebuffer->ft_ctx, (const char*) &c, 1);
     };
 
     spinlock_noint_unlock(&g_framebuffer_lock, state);
+    return nullptr;
 }
 
-void framebuffer_put_string(const char* s, size_t len) {
-    if(len == 0) {
-        return;
+bool framebuffer_get_mode(framebuffer_t* framebuffer, framebuffer_mode_t* mode) {
+    if(framebuffer == nullptr || mode == nullptr) {
+        return false;
     }
 
     arch_interrupt_state_t state = spinlock_noint_lock(&g_framebuffer_lock);
-
-    LIST_FOR_EACH(&g_framebuffer_list, node) {
-        framebuffer_t* framebuffer = CONTAINER_OF(node, framebuffer_t, node);
-        flanterm_write(framebuffer->ft_ctx, s, len);
-    };
-
+    *mode = framebuffer->mode;
     spinlock_noint_unlock(&g_framebuffer_lock, state);
+    return true;
 }
 
-void framebuffer_enable(bool enable) {
-    g_log_to_framebuffers = enable;
-}
 
-void framebuffer_init() {
-    g_log_to_framebuffers = true;
-
+void framebuffer_init(void) {
     for(size_t i = 0; i < g_init_boot_info->framebuffer_count; i++) {
-        bootinfo_framebuffer_t framebuffer = g_init_boot_info->framebuffers[i];
-        if(framebuffer.vaddr != nullptr) {
-            struct flanterm_context* ft_ctx = flanterm_fb_init(
-                log_fb_alloc,
-                log_fb_free,
-                framebuffer.vaddr,
-                framebuffer.width,
-                framebuffer.height,
-                framebuffer.pitch,
-                framebuffer.red_size,
-                framebuffer.red_position,
-                framebuffer.green_size,
-                framebuffer.green_position,
-                framebuffer.blue_size,
-                framebuffer.blue_position,
-                nullptr,
-                nullptr,
-                nullptr,
-                nullptr,
-                nullptr,
-                nullptr,
-                nullptr,
-                nullptr,
-                0,
-                0,
-                1,
-                0,
-                0,
-                0,
-                0
-            );
-
-            // @todo: this sucks, we don't have heap yet so we just need to waste a page...
-            framebuffer_t* framebuffer = (framebuffer_t*) (pmm_alloc_page(PMM_FLAG_PANIC) + g_init_boot_info->hhdm_offset);
-            framebuffer->ft_ctx = ft_ctx;
-            list_push_back(&g_framebuffer_list, &framebuffer->node);
+        bootinfo_framebuffer_t info = g_init_boot_info->framebuffers[i];
+        if(info.vaddr == nullptr) {
+            continue;
         }
-    }
 
-    log_sink_t sink = { .min_level = LOG_LEVEL_INFO, .write = framebuffer_sink, .write_str = framebuffer_sink_str, .flush = framebuffer_sink_flush, .ctx = nullptr };
-    if(log_add_sink(&sink)) {
-        LOG_OKAY("Framebuffer logging initialized\n");
-    } else {
-        LOG_FAIL("Failed to add framebuffer log sink\n");
+        // @todo: this sucks, we don't have heap yet so we just need to waste a page...
+        framebuffer_t* device = (framebuffer_t*) (pmm_alloc_page(PMM_FLAG_PANIC) + g_init_boot_info->hhdm_offset);
+        device->index = g_framebuffer_count;
+        device->mode = (framebuffer_mode_t) {
+            .address = info.vaddr,
+            .width = info.width,
+            .height = info.height,
+            .pitch = info.pitch,
+            .red_position = info.red_position,
+            .red_size = info.red_size,
+            .green_position = info.green_position,
+            .green_size = info.green_size,
+            .blue_position = info.blue_position,
+            .blue_size = info.blue_size,
+        };
+        list_push_back(&g_framebuffer_list, &device->node);
+        g_framebuffer_count++;
     }
 }

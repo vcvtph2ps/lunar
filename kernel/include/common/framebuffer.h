@@ -1,30 +1,31 @@
 #pragma once
+#include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
-/**
- * @brief Initializes the framebuffer for logging output
- */
-void framebuffer_init();
+typedef struct framebuffer framebuffer_t;
 
-/**
- * @brief Prints @p to every framebuffer
- */
-void framebuffer_put_char(char c);
+typedef struct {
+    void* address;
+    size_t width;
+    size_t height;
+    size_t pitch;
+    uint8_t red_position;
+    uint8_t red_size;
+    uint8_t green_position;
+    uint8_t green_size;
+    uint8_t blue_position;
+    uint8_t blue_size;
+} framebuffer_mode_t;
 
-/**
- * @brief Prints a whole run of characters to every framebuffer at once
- * @note Must not contain bare newlines: the caller is expected to emit CRLF
- */
-void framebuffer_put_string(const char* s, size_t len);
+/// @brief Init framebuffers
+void framebuffer_init(void);
 
-/**
- * @brief Drains pending write-combining stores out to the framebuffer memory
- * @note This should be called once per batch of output (a whole log message, a tty write, etc) rather than per character
- */
-void framebuffer_flush(void);
+/// @brief Returns the number of initialized framebuffers
+size_t framebuffer_get_count(void);
 
-/**
- * @brief Enables or disables logging to the framebuffer
- * @param enable True to enable logging to the framebuffer, false to disable
- */
-void framebuffer_enable(bool enable);
+/// @brief Returns a framebuffer by boot order, or nullptr
+framebuffer_t* framebuffer_get(size_t index);
+
+/// @brief Queries the mode of a framebuffer
+bool framebuffer_get_mode(framebuffer_t* framebuffer, framebuffer_mode_t* mode);

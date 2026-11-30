@@ -9,6 +9,7 @@
 #include <common/sync/wait_obj.h>
 #include <common/userspace/signal.h>
 #include <common/userspace/tty.h>
+#include <common/userspace/tty_output.h>
 #include <lib/helpers.h>
 #include <lib/string.h>
 #include <memory/heap.h>
@@ -64,6 +65,9 @@ tty_t* tty_create() {
     tty->current_mode.echo = true;
     tty->current_mode.echo_ctrl = true;
     tty->current_mode.signal = true;
+    tty->current_mode.output_post_process = true;
+    tty->current_mode.output_newline_cr = true;
+    tty->output_last_was_cr = false;
     ATOMIC_STORE(&tty->line_count, 0, ATOMIC_RELAXED);
 
     tty->current_mode.control_chars.backspace = CHAR_BACKSPACE;
@@ -74,12 +78,19 @@ tty_t* tty_create() {
     tty->current_mode.control_chars.del = CHAR_DEL;
 
     tty->on_write = nullptr;
+    tty->on_write_bulk = nullptr;
     tty->write_ctx = nullptr;
     tty->on_flush = nullptr;
     tty->flush_ctx = nullptr;
 
-    tty->winsize.ws_col = 80;
-    tty->winsize.ws_row = 20;
+    size_t cols, rows;
+    if(tty_output_get_dimensions(&cols, &rows) && cols && rows) {
+        tty->winsize.ws_col = cols > UINT16_MAX ? UINT16_MAX : (uint16_t) cols;
+        tty->winsize.ws_row = rows > UINT16_MAX ? UINT16_MAX : (uint16_t) rows;
+    } else {
+        tty->winsize.ws_col = 80;
+        tty->winsize.ws_row = 20;
+    }
     tty->winsize.ws_xpixel = 0;
     tty->winsize.ws_ypixel = 0;
 
@@ -108,10 +119,64 @@ static bool tty_pending_empty(const tty_t* tty) {
     return tty->head == tty->commit;
 }
 
-bool tty_write(tty_t* tty, uint8_t c) {
-    if(tty->on_write != nullptr) {
-        tty->on_write(tty->write_ctx, c);
+/// @note Must hold the tty lock
+static void tty_emit_lockless(tty_t* tty, uint8_t c) {
+    if(tty->on_write == nullptr) {
+        return;
     }
+
+    if(tty->current_mode.output_post_process && tty->current_mode.output_newline_cr && c == '\n' && !tty->output_last_was_cr) {
+        tty->on_write(tty->write_ctx, '\r');
+        tty->output_last_was_cr = true;
+    }
+
+    tty->on_write(tty->write_ctx, c);
+    tty->output_last_was_cr = c == '\r';
+}
+
+bool tty_write(tty_t* tty, uint8_t c) {
+    lock_acquire(&tty->lock);
+    tty_emit_lockless(tty, c);
+    lock_release(&tty->lock);
+    return true;
+}
+
+bool tty_write_bulk(tty_t* tty, const uint8_t* buffer, size_t count) {
+    if(buffer == nullptr || count == 0) {
+        return true;
+    }
+
+    if(tty->on_write_bulk == nullptr) {
+        lock_acquire(&tty->lock);
+        for(size_t i = 0; i < count; i++) {
+            tty_emit_lockless(tty, buffer[i]);
+        }
+        lock_release(&tty->lock);
+        return true;
+    }
+
+    uint8_t batch[256];
+    size_t length = 0;
+    lock_acquire(&tty->lock);
+    for(size_t i = 0; i < count; i++) {
+        if(length + 2 > sizeof(batch)) {
+            tty->on_write_bulk(tty->write_ctx, batch, length);
+            length = 0;
+        }
+
+        uint8_t c = buffer[i];
+        if(tty->current_mode.output_post_process && tty->current_mode.output_newline_cr && c == '\n' && !tty->output_last_was_cr) {
+            batch[length++] = '\r';
+        }
+
+        batch[length++] = c;
+        tty->output_last_was_cr = c == '\r';
+    }
+    if(length != 0) {
+        tty->on_write_bulk(tty->write_ctx, batch, length);
+    }
+    lock_release(&tty->lock);
+
     return true;
 }
 
@@ -129,33 +194,32 @@ void tty_recv_generic(void* ctx, char c) {
 }
 
 /// @brief Echo a single byte to the output if enabled
+/// @note Must hold the tty lock
 static void tty_echo(tty_t* tty, uint8_t c) {
-    if(tty->on_write == nullptr || !tty->current_mode.echo) {
+    if(!tty->current_mode.echo) {
         return;
     }
-    if(c == '\n') {
-        tty->on_write(tty->write_ctx, '\r');
-    }
-    tty->on_write(tty->write_ctx, c);
+    tty_emit_lockless(tty, c);
 }
 
 /// @brief Echo a control character as ^X if enabled
+/// @note Must hold the tty lock
 static void tty_echo_ctrl(tty_t* tty, uint8_t c) {
-    if(tty->on_write == nullptr || !tty->current_mode.echo || !tty->current_mode.echo_ctrl) {
+    if(!tty->current_mode.echo || !tty->current_mode.echo_ctrl) {
         return;
     }
-    tty->on_write(tty->write_ctx, '^');
+    tty_emit_lockless(tty, '^');
     uint8_t plain = (c == CHAR_DEL) ? '?' : (uint8_t) (c + 0x40);
-    tty->on_write(tty->write_ctx, plain);
+    tty_emit_lockless(tty, plain);
 }
 
 /// @brief Echo a line ending, moving the cursor back to column 0 on the next line
+/// @note Must hold the tty lock
 static void tty_echo_newline(tty_t* tty) {
-    if(tty->on_write == nullptr || !tty->current_mode.echo) {
+    if(!tty->current_mode.echo) {
         return;
     }
-    tty->on_write(tty->write_ctx, '\r');
-    tty->on_write(tty->write_ctx, '\n');
+    tty_emit_lockless(tty, '\n');
 }
 
 /// @brief Echo an input byte the way it should appear on screen
@@ -202,9 +266,9 @@ static void tty_erase_one(tty_t* tty) {
     }
     int cols = tty_echo_cols(last);
     for(int i = 0; i < cols; i++) {
-        tty->on_write(tty->write_ctx, '\b');
-        tty->on_write(tty->write_ctx, ' ');
-        tty->on_write(tty->write_ctx, '\b');
+        tty_emit_lockless(tty, '\b');
+        tty_emit_lockless(tty, ' ');
+        tty_emit_lockless(tty, '\b');
     }
 }
 
@@ -313,7 +377,6 @@ bool tty_put(tty_t* tty, uint8_t c) {
     if(tty->current_mode.canonical) {
         bool res = tty_put_canonical(tty, c);
         lock_release(&tty->lock);
-        tty_flush(tty);
         return res;
     }
 
@@ -323,13 +386,9 @@ bool tty_put(tty_t* tty, uint8_t c) {
         tty->commit = tty->head;
         tty->eof = false;
         tty_echo_char(tty, c);
-    }
-    if(ok) {
         wait_obj_signal(&tty->poll_wait, 1);
     }
     lock_release(&tty->lock);
-
-    tty_flush(tty);
 
     if(ok) {
         wait_obj_signal(&tty->wait_obj, 1);
@@ -455,6 +514,10 @@ static vfs_result_t tty_vfs_read(tty_t* tty, io_request_t* request) {
 
 static inline uapi_termios_t tty_to_termios(tty_mode_t mode) {
     uapi_termios_t termios = {};
+    if(mode.output_post_process)
+        termios.c_oflag |= UAPI_TERMIOS_OPOST;
+    if(mode.output_newline_cr)
+        termios.c_oflag |= UAPI_TERMIOS_ONLCR;
     if(mode.canonical)
         termios.c_lflag |= UAPI_TERMIOS_ICANON;
     if(mode.echo)
@@ -478,6 +541,8 @@ static inline uint8_t tty_control_char(uint8_t value, uint8_t fallback) {
 
 static inline tty_mode_t termios_to_tty(uapi_termios_t termios) {
     tty_mode_t mode = {};
+    mode.output_post_process = (termios.c_oflag & UAPI_TERMIOS_OPOST) != 0;
+    mode.output_newline_cr = (termios.c_oflag & UAPI_TERMIOS_ONLCR) != 0;
     mode.canonical = (termios.c_lflag & UAPI_TERMIOS_ICANON) != 0;
     mode.echo = (termios.c_lflag & UAPI_TERMIOS_ECHO) != 0;
     mode.echo_ctrl = (termios.c_lflag & UAPI_TERMIOS_ECHOCTL) != 0;
@@ -492,7 +557,6 @@ static inline tty_mode_t termios_to_tty(uapi_termios_t termios) {
 }
 
 static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
-    (void) tty;
     if(request->ioctl.request == UAPI_IOCTLS_TIOCGWINSZ) {
         uapi_ioctls_winsize_t winsize;
         lock_acquire(&tty->lock);
@@ -567,15 +631,8 @@ vfs_result_t tty_perform_io(void* ctx, io_request_t* request) {
     } else if(request->type == IO_REQUEST_IOCTL) {
         return tty_ioctl(tty, request);
     } else if(request->type == IO_REQUEST_WRITE) {
-        for(size_t i = 0; i < request->write.count; i++) {
-            // @todo: user buffers
-            bool success = tty_write(tty, ((uint8_t*) request->write.buffer.buffer)[i]);
-            if(!success) {
-                request->write.bytes_written = i;
-                tty_flush(tty);
-                return VFS_RESULT_ERR_NO_SPACE;
-            }
-        }
+        // @todo: user buffers
+        tty_write_bulk(tty, (const uint8_t*) request->write.buffer.buffer, request->write.count);
         request->write.bytes_written = request->write.count;
         tty_flush(tty);
         return VFS_RESULT_OK;
