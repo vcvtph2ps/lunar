@@ -587,7 +587,7 @@ static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
         lock_acquire(&tty->lock);
         winsize = tty->winsize;
         lock_release(&tty->lock);
-        size_t sz = vm_copy_to(request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, &winsize, sizeof(winsize));
+        size_t sz = vma_copy_to(request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, &winsize, sizeof(winsize));
         if(sz != sizeof(winsize)) {
             return VFS_RESULT_ERR_FAULT;
         }
@@ -595,7 +595,7 @@ static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
         return VFS_RESULT_OK;
     } else if(request->ioctl.request == UAPI_IOCTLS_TIOCSWINSZ) {
         uapi_ioctls_winsize_t winsize;
-        size_t sz = vm_copy_from(&winsize, request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, sizeof(winsize));
+        size_t sz = vma_copy_from(&winsize, request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, sizeof(winsize));
         if(sz != sizeof(winsize)) {
             return VFS_RESULT_ERR_FAULT;
         }
@@ -616,7 +616,7 @@ static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
         lock_acquire(&tty->lock);
         uapi_termios_t termios = tty_to_termios(tty->current_mode);
         lock_release(&tty->lock);
-        size_t sz = vm_copy_to(request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, &termios, sizeof(termios));
+        size_t sz = vma_copy_to(request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, &termios, sizeof(termios));
         if(sz != sizeof(termios)) {
             return VFS_RESULT_ERR_FAULT;
         }
@@ -624,7 +624,7 @@ static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
         return VFS_RESULT_OK;
     } else if(request->ioctl.request == UAPI_IOCTLS_TCSETS || request->ioctl.request == UAPI_IOCTLS_TCSETSW || request->ioctl.request == UAPI_IOCTLS_TCSETSF) {
         uapi_termios_t termios;
-        size_t sz = vm_copy_from(&termios, request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, sizeof(termios));
+        size_t sz = vma_copy_from(&termios, request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, sizeof(termios));
         if(sz != sizeof(termios)) {
             return VFS_RESULT_ERR_FAULT;
         }

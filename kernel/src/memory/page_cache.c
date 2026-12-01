@@ -8,7 +8,7 @@
 #include <memory/pagedb.h>
 #include <memory/pmm.h>
 #include <memory/ptm.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 
 #define PAGE_CACHE_BUCKET_COUNT 256
 

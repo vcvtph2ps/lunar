@@ -10,7 +10,7 @@
 #include <common/log.h>
 #include <lib/helpers.h>
 #include <lib/types.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <uacpi/resources.h>
@@ -39,7 +39,7 @@ static bool uart_console_from_bootinfo(bool mmio) {
         if(size == 0) {
             size = PAGE_SIZE_DEFAULT;
         }
-        virt_addr_t virt = (virt_addr_t) vm_map_direct(g_vm_global_address_space, VM_NO_HINT, ALIGN_UP(size, PAGE_SIZE_DEFAULT), VM_PROT_RW, VM_CACHE_DISABLE, base, VM_FLAG_NO_PAGEDB);
+        virt_addr_t virt = (virt_addr_t) vmk_map_direct(VMA_NO_HINT, ALIGN_UP(size, PAGE_SIZE_DEFAULT), VMA_PROT_RW, VMA_CACHE_DISABLE, base, VMA_FLAG_NO_PAGEDB);
         if(virt == 0) {
             LOG_FAIL("uart16550: failed to map serial MMIO region at 0x%lx\n", (unsigned long) base);
             return false;

@@ -1,5 +1,5 @@
 #pragma once
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -10,14 +10,14 @@ typedef enum {
 } io_request_type_t;
 
 typedef struct {
-    vm_address_space_t* address_space;
+    vma_address_space_t* address_space;
     void* buffer;
     size_t size;
 } io_buffer_t;
 
-#define IO_BUFFER_CREATE_KERNEL(BUFFER, SIZE)                                          \
-    (io_buffer_t) {                                                                    \
-        .address_space = g_vm_global_address_space, .buffer = (BUFFER), .size = (SIZE) \
+#define IO_BUFFER_CREATE_KERNEL(BUFFER, SIZE)                        \
+    (io_buffer_t) {                                                  \
+        .address_space = nullptr, .buffer = (BUFFER), .size = (SIZE) \
     }
 
 #define IO_BUFFER_CREATE_USER(ADDRESS_SPACE, BUFFER, SIZE)                   \

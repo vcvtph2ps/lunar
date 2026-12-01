@@ -5,7 +5,7 @@
 #include <lib/list.h>
 #include <lib/string.h>
 #include <memory/slab.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 
 static spinlock_no_dpc_t g_slab_caches_lock = SPINLOCK_NO_DPC_INIT;
 static list_t g_slab_caches = LIST_INIT;
@@ -18,7 +18,7 @@ static inline size_t slab_cache_object_count(const slab_cache_t* cache) {
 }
 
 static slab_t* slab_cache_create_slab(slab_cache_t* cache) {
-    virt_addr_t block = (virt_addr_t) vm_map_anon_aligned(g_vm_global_address_space, VM_NO_HINT, cache->slab_size, cache->slab_align, VM_PROT_RW, VM_CACHE_NORMAL, VM_FLAG_NONE);
+    virt_addr_t block = (virt_addr_t) vmk_map_anon_aligned(VMA_NO_HINT, cache->slab_size, cache->slab_align, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_NONE);
     if(block == 0) {
         return nullptr;
     }
@@ -48,7 +48,7 @@ static void slab_cache_destroy_slab(slab_cache_t* cache, slab_t* slab) {
     assert(slab != nullptr);
     assert(cache != nullptr);
     assert(slab->cache == cache);
-    vm_unmap(g_vm_global_address_space, (void*) slab->buffer, cache->slab_size);
+    vmk_unmap((void*) slab->buffer, cache->slab_size);
 }
 
 /// @safety: Assumes cache->slab_lock is held, **will** try to unlock it if required

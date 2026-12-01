@@ -19,7 +19,8 @@
 #include <lib/types.h>
 #include <memory/heap.h>
 #include <memory/ptm.h>
-#include <memory/vm.h>
+#include <memory/vma.h>
+#include <memory/vmk.h>
 
 #define LAPIC_TIMER_VECTOR 0x20
 
@@ -53,6 +54,7 @@ typedef struct [[gnu::packed]] {
 extern x86_64_thread_t* x86_64_context_switch(x86_64_thread_t* t_current, x86_64_thread_t* t_next);
 extern void x86_64_userspace_init_sysexit();
 extern void x86_64_userspace_fork_sysexit();
+extern vma_address_space_t* g_vmk_global_address_space;
 
 dpc_t* g_timer_check_dpc;
 
@@ -110,7 +112,7 @@ static x86_64_thread_t* sched_arch_create_thread_common(size_t tid, process_t* p
 #define KERNEL_STACK_SIZE (16 * PAGE_SIZE_DEFAULT)
 
 thread_t* sched_arch_create_kernel_thread(virt_addr_t entry) {
-    virt_addr_t kernel_stack_base = (virt_addr_t) vm_map_anon(g_vm_global_address_space, VM_NO_HINT, KERNEL_STACK_SIZE, VM_PROT_RW, VM_CACHE_NORMAL, VM_FLAG_NONE);
+    virt_addr_t kernel_stack_base = (virt_addr_t) vmk_map_anon(VMA_NO_HINT, KERNEL_STACK_SIZE, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_NONE);
     virt_addr_t kernel_stack_top = kernel_stack_base + KERNEL_STACK_SIZE;
 
     init_stack_kernel_t* init_stack = (init_stack_kernel_t*) (kernel_stack_top - sizeof(init_stack_kernel_t));
@@ -123,7 +125,7 @@ thread_t* sched_arch_create_kernel_thread(virt_addr_t entry) {
 }
 
 thread_t* sched_arch_create_thread_user(process_t* process, virt_addr_t user_stack_top, virt_addr_t entry, bool inherit_pid) {
-    virt_addr_t kernel_stack_base = (virt_addr_t) vm_map_anon(g_vm_global_address_space, VM_NO_HINT, KERNEL_STACK_SIZE, VM_PROT_RW, VM_CACHE_NORMAL, VM_FLAG_NONE);
+    virt_addr_t kernel_stack_base = (virt_addr_t) vmk_map_anon(VMA_NO_HINT, KERNEL_STACK_SIZE, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_NONE);
     virt_addr_t kernel_stack_top = kernel_stack_base + KERNEL_STACK_SIZE;
 
     init_stack_user_t* init_stack = (init_stack_user_t*) (kernel_stack_top - sizeof(init_stack_user_t));
@@ -139,7 +141,7 @@ thread_t* sched_arch_create_thread_user(process_t* process, virt_addr_t user_sta
 }
 
 thread_t* sched_arch_fork_thread_user(process_t* process, thread_t* parent, virt_addr_t user_stack, virt_addr_t entry, arch_interrupt_regs_t* frame) {
-    virt_addr_t kernel_stack_base = (virt_addr_t) vm_map_anon(g_vm_global_address_space, VM_NO_HINT, KERNEL_STACK_SIZE, VM_PROT_RW, VM_CACHE_NORMAL, VM_FLAG_NONE);
+    virt_addr_t kernel_stack_base = (virt_addr_t) vmk_map_anon(VMA_NO_HINT, KERNEL_STACK_SIZE, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_NONE);
     virt_addr_t kernel_stack_top = kernel_stack_base + KERNEL_STACK_SIZE;
 
     fork_stack_user_t* init_stack = (fork_stack_user_t*) (kernel_stack_top - sizeof(fork_stack_user_t));
@@ -189,7 +191,7 @@ void sched_arch_thread_destroy(thread_t* thread) {
 
     if(arch_thread->kernel_stack_top != 0) {
         virt_addr_t kernel_stack_base = arch_thread->kernel_stack_top - (KERNEL_STACK_SIZE);
-        vm_unmap(g_vm_global_address_space, (void*) kernel_stack_base, KERNEL_STACK_SIZE);
+        vmk_unmap((void*) kernel_stack_base, KERNEL_STACK_SIZE);
     }
 
     heap_free(arch_thread, sizeof(x86_64_thread_t));
@@ -211,7 +213,7 @@ void sched_arch_context_switch(thread_t* t_current, thread_t* t_next, thread_sta
     }
 
     /// Kernel threads always run on the global address space so that a process' page tables are never left loaded once it dies
-    vm_address_space_t* next_address_space = next->common.process != nullptr ? next->common.process->address_space : g_vm_global_address_space;
+    vma_address_space_t* next_address_space = next->common.process != nullptr ? next->common.process->address_space : g_vmk_global_address_space;
     ptm_load_address_space(next_address_space);
 
     current->gsbase = arch_msr_read(ARCH_MSR_OTHER_GS_BASE);

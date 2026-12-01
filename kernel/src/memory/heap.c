@@ -4,7 +4,7 @@
 #include <lib/types.h>
 #include <memory/heap.h>
 #include <memory/slab.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 
 #define SLAB_8X_COUNT (sizeof(g_slab_8x_sizes) / sizeof(*g_slab_8x_sizes))
 #define SLAB_128X_COUNT (sizeof(g_slab_128x_sizes) / sizeof(*g_slab_128x_sizes))
@@ -47,7 +47,7 @@ static inline void* internal_heap_alloc(size_t size) {
     }
 
     if(EXPECT_UNLIKELY(size > g_slab_other_sizes[SLAB_OTHER_COUNT - 1])) {
-        return (void*) vm_map_anon(g_vm_global_address_space, VM_NO_HINT, ALIGN_UP(size, PAGE_SIZE_DEFAULT), VM_PROT_RW, VM_CACHE_NORMAL, VM_FLAG_NONE);
+        return (void*) vmk_map_anon(VMA_NO_HINT, ALIGN_UP(size, PAGE_SIZE_DEFAULT), VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_NONE);
     }
 
     return slab_cache_alloc(find_cache(size));
@@ -124,7 +124,7 @@ void heap_free(void* address, size_t size) {
     }
 
     if(EXPECT_UNLIKELY(size > g_slab_other_sizes[SLAB_OTHER_COUNT - 1])) {
-        vm_unmap(g_vm_global_address_space, (void*) address, ALIGN_UP(size, PAGE_SIZE_DEFAULT));
+        vmk_unmap((void*) address, ALIGN_UP(size, PAGE_SIZE_DEFAULT));
         return;
     }
 

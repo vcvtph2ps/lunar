@@ -6,7 +6,7 @@
 #include <common/interrupts/interrupt.h>
 #include <common/log.h>
 #include <lib/types.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <uacpi/acpi.h>
@@ -81,7 +81,7 @@ void uart16550_setup(void) {
     uint64_t address = g_init_boot_info->serial.base;
     uint64_t size = g_init_boot_info->serial.size != 0 ? g_init_boot_info->serial.size : PAGE_SIZE_DEFAULT;
 
-    virt_addr_t virt = (virt_addr_t) vm_map_direct(g_vm_global_address_space, VM_NO_HINT, ALIGN_UP(size, PAGE_SIZE_DEFAULT), VM_PROT_RW, VM_CACHE_DISABLE, address, VM_FLAG_NO_PAGEDB);
+    virt_addr_t virt = (virt_addr_t) vmk_map_direct(VMA_NO_HINT, ALIGN_UP(size, PAGE_SIZE_DEFAULT), VMA_PROT_RW, VMA_CACHE_DISABLE, address, VMA_FLAG_NO_PAGEDB);
     if(virt == 0) {
         arch_panic("uart16550: failed to map MMIO region at 0x%lx\n", (unsigned long) address);
     }

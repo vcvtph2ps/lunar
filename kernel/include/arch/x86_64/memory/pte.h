@@ -1,11 +1,10 @@
 #pragma once
+#include <common/assert.h>
 #include <common/memory.h>
 #include <lib/types.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stdbool.h>
 #include <stdint.h>
-
-#include "common/assert.h"
 
 typedef uint64_t arch_pte_entry_t;
 
@@ -43,18 +42,18 @@ extern bool g_arch_pte_la57_enabled;
     return level == 1u ? ARCH_PTE_PAT_4K : ARCH_PTE_PAT_LARGE;
 }
 
-[[gnu::always_inline]] static inline uint64_t pte_cache_flags(vm_cache_t cache, uint32_t level) {
+[[gnu::always_inline]] static inline uint64_t pte_cache_flags(vma_cache_t cache, uint32_t level) {
     switch(cache) {
-        case VM_CACHE_NORMAL:        return 0; // PAT0 = WB
-        case VM_CACHE_WRITE_THROUGH: return ARCH_PTE_WRITETHROUGH; // PAT1 = WT
-        case VM_CACHE_DISABLE:       return ARCH_PTE_DISABLECACHE | ARCH_PTE_WRITETHROUGH; // PAT3 = UC
-        case VM_CACHE_WRITE_COMBINE: return pte_pat_bit(level); // PAT4 = WC
+        case VMA_CACHE_NORMAL:        return 0; // PAT0 = WB
+        case VMA_CACHE_WRITE_THROUGH: return ARCH_PTE_WRITETHROUGH; // PAT1 = WT
+        case VMA_CACHE_DISABLE:       return ARCH_PTE_DISABLECACHE | ARCH_PTE_WRITETHROUGH; // PAT3 = UC
+        case VMA_CACHE_WRITE_COMBINE: return pte_pat_bit(level); // PAT4 = WC
     }
     __builtin_unreachable();
 }
 
-[[gnu::always_inline]] static inline uint64_t pte_priv_flags(vm_privilege_t priv) {
-    return priv == VM_PRIVILEGE_USER ? ARCH_PTE_USER : 0u;
+[[gnu::always_inline]] static inline uint64_t pte_priv_flags(vma_privilege_t priv) {
+    return priv == VMA_PRIVILEGE_USER ? ARCH_PTE_USER : 0u;
 }
 
 [[gnu::always_inline]] static inline uint32_t pte_top_level() {
@@ -105,7 +104,7 @@ extern bool g_arch_pte_la57_enabled;
     return e & pte_addr_mask(level);
 }
 
-[[gnu::always_inline]] static inline arch_pte_entry_t pte_make_new_table(phys_addr_t phys, vm_protection_t prot, vm_privilege_t priv) {
+[[gnu::always_inline]] static inline arch_pte_entry_t pte_make_new_table(phys_addr_t phys, vma_protection_t prot, vma_privilege_t priv) {
     arch_pte_entry_t e = ARCH_PTE_PRESENT | (phys & ARCH_PTE_ADDR_MASK) | pte_priv_flags(priv);
     if(!prot.execute)
         e |= ARCH_PTE_NX;
@@ -118,7 +117,7 @@ extern bool g_arch_pte_la57_enabled;
     return e;
 }
 
-[[gnu::always_inline]] static inline arch_pte_entry_t pte_widen_table_entry(arch_pte_entry_t e, vm_protection_t prot, vm_privilege_t priv) {
+[[gnu::always_inline]] static inline arch_pte_entry_t pte_widen_table_entry(arch_pte_entry_t e, vma_protection_t prot, vma_privilege_t priv) {
     if(prot.write)
         e |= ARCH_PTE_RW;
     if(prot.execute)
@@ -127,7 +126,7 @@ extern bool g_arch_pte_la57_enabled;
     return e;
 }
 
-[[gnu::always_inline]] static inline arch_pte_entry_t pte_make_leaf_entry(phys_addr_t phys, vm_protection_t prot, vm_cache_t cache, vm_privilege_t priv, uint32_t level, bool global) {
+[[gnu::always_inline]] static inline arch_pte_entry_t pte_make_leaf_entry(phys_addr_t phys, vma_protection_t prot, vma_cache_t cache, vma_privilege_t priv, uint32_t level, bool global) {
     arch_pte_entry_t e = ARCH_PTE_PRESENT | (phys & pte_addr_mask(level)) | pte_priv_flags(priv) | pte_cache_flags(cache, level);
     if(level != 1u)
         e |= ARCH_PTE_LARGE;
@@ -146,7 +145,7 @@ extern bool g_arch_pte_la57_enabled;
     return e;
 }
 
-[[gnu::always_inline]] static inline arch_pte_entry_t pte_rewrite_leaf_entry(arch_pte_entry_t old, vm_protection_t prot, vm_cache_t cache, vm_privilege_t priv, uint32_t level, bool global) {
+[[gnu::always_inline]] static inline arch_pte_entry_t pte_rewrite_leaf_entry(arch_pte_entry_t old, vma_protection_t prot, vma_cache_t cache, vma_privilege_t priv, uint32_t level, bool global) {
     arch_pte_entry_t e = (old & pte_addr_mask(level)) | ARCH_PTE_PRESENT | (old & (ARCH_PTE_ACCESSED | ARCH_PTE_DIRTY));
     if(level != 1u)
         e |= ARCH_PTE_LARGE;

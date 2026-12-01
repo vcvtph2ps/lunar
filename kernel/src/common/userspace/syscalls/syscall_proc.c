@@ -16,7 +16,7 @@
 #include <lib/helpers.h>
 #include <lib/string.h>
 #include <memory/heap.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <uapi/limits.h>
 #include <uapi/types.h>
 
@@ -314,7 +314,7 @@ static syscall_ret_t syscall_proc_waitpid(syscall_args_t* argument_data, int32_t
             process_deref(child);
 
             if(status_ptr != nullptr) {
-                if(vm_copy_to(parent->address_space, (uintptr_t) status_ptr, &status, sizeof(status)) != sizeof(status)) {
+                if(vma_copy_to(parent->address_space, (uintptr_t) status_ptr, &status, sizeof(status)) != sizeof(status)) {
                     return SYSCALL_RET_ERROR(SYSCALL_ERROR_FAULT);
                 }
             }

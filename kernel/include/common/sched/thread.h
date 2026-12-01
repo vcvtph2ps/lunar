@@ -6,7 +6,7 @@
 #include <lib/helpers.h>
 #include <lib/list.h>
 #include <lib/types.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <uapi/signal.h>
 
 #include "lib/atomic_stack.h"
@@ -41,9 +41,9 @@ struct thread {
 
     struct {
         bool pending;
-        vm_fault_reason_t reason;
+        vma_fault_reason_t reason;
         virt_addr_t address;
-    } vm_fault;
+    } vma_fault;
 
     struct {
         ATOMIC thread_state_t state;

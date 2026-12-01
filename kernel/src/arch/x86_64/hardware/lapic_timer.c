@@ -5,7 +5,7 @@
 #include <common/init.h>
 #include <common/log.h>
 #include <common/time/time.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stdint.h>
 
 #define LAPIC_TIMER_INIT_COUNT 0x380

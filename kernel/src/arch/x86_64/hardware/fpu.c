@@ -5,7 +5,7 @@
 #include <common/init.h>
 #include <common/log.h>
 #include <memory/heap.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stddef.h>
 
 size_t g_fpu_area_size;

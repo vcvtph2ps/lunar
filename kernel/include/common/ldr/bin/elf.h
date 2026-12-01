@@ -1,6 +1,6 @@
 #pragma once
 #include <common/ldr/ldr.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 
 typedef struct {
     /// @brief Address of where we start execution
@@ -33,7 +33,7 @@ typedef struct {
  * @param out_elf_loader_info Information about the loaded elf file
  * @return true if the file was loaded successfully, else false
  */
-bool elf_load_file(vm_address_space_t* address_space, vfs_node_t* node, elf_loader_info_t* out_elf_loader_info);
+bool elf_load_file(vma_address_space_t* address_space, vfs_node_t* node, elf_loader_info_t* out_elf_loader_info);
 
 bool elf_is_elf_file(void* buffer, size_t size);
 

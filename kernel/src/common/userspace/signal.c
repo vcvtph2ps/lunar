@@ -8,7 +8,8 @@
 #include <common/userspace/signal.h>
 #include <lib/helpers.h>
 #include <lib/list.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
+#include <memory/vmu.h>
 
 /// @brief Applies the process wide default action for a signal that has no handler
 static void signal_apply_default_action(process_t* process, int signal_number) {
@@ -105,6 +106,6 @@ bool signal_deliver_pending(arch_interrupt_frame_t* frame) {
 }
 
 bool signal_userspace_prepare_return(arch_interrupt_frame_t* frame) {
-    vm_fault_process_pending();
+    vmu_fault_process_pending();
     return signal_deliver_pending(frame);
 }

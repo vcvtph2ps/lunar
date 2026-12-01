@@ -9,7 +9,7 @@
 #include <common/init.h>
 #include <common/log.h>
 #include <lib/types.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stdint.h>
 
 // lapic registers
@@ -124,7 +124,7 @@ static void apic_enable_mode(uint32_t core_id) {
             address -= offset;
         }
 
-        g_lapic_virt_base = (virt_addr_t) vm_map_direct(g_vm_global_address_space, VM_NO_HINT, PAGE_SIZE_DEFAULT, VM_PROT_RW, VM_CACHE_DISABLE, g_lapic_phys_base, VM_FLAG_NO_PAGEDB) + offset;
+        g_lapic_virt_base = (virt_addr_t) vmk_map_direct(VMA_NO_HINT, PAGE_SIZE_DEFAULT, VMA_PROT_RW, VMA_CACHE_DISABLE, g_lapic_phys_base, VMA_FLAG_NO_PAGEDB) + offset;
         LOG_INFO("apic base address: 0x%lx -> 0x%lx\n", g_lapic_phys_base, g_lapic_virt_base);
 
         // @note: AMD does not need a fence on lapic ipi

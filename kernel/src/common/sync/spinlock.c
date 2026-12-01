@@ -29,6 +29,7 @@ static inline void spinlock_lock_raw(ATOMIC_PARAM uint32_t* lock) {
 #define SPINLOCK_MARK_ACQUIRED(lock)                                                                                                   \
     do {                                                                                                                               \
         assert(ATOMIC_LOAD(&(lock)->owner, ATOMIC_RELAXED) == SPINLOCK_OWNER_NONE && "spinlock owner was not cleared before acquire"); \
+        assert(ATOMIC_LOAD(&(lock)->owner, ATOMIC_RELAXED) != ((uint32_t) arch_get_core_id() + 1) && "current core owns spinlock");    \
         ATOMIC_STORE(&(lock)->owner, ((uint32_t) arch_get_core_id() + 1), ATOMIC_RELAXED);                                             \
     } while(0)
 

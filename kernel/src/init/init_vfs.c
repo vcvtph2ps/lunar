@@ -14,7 +14,7 @@
 #include <memory/page_cache.h>
 #include <memory/pmm.h>
 #include <memory/ptm.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <nanoprintf/nanoprintf.h>
 #include <stdint.h>
 

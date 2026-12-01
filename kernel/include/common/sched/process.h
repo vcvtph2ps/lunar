@@ -5,7 +5,7 @@
 #include <common/userspace/fd_store.h>
 #include <common/userspace/signal.h>
 #include <lib/list.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stdint.h>
 #include <uapi/signal.h>
 
@@ -73,7 +73,7 @@ struct process {
     spinlock_no_dpc_t thread_list_lock;
     list_t thread_list;
 
-    vm_address_space_t* address_space;
+    vma_address_space_t* address_space;
     vfs_node_t* current_working_dir;
     fd_store_t* fd_store;
 

@@ -189,7 +189,7 @@ static syscall_ret_t syscall_fs_read(syscall_args_t* argument_data, uint32_t fd,
     file->offset += io_req.read.bytes_read;
     fd_store_file_put(file);
 
-    vm_copy_to(process->address_space, (uintptr_t) buffer_ptr, buffer, io_req.read.bytes_read);
+    vma_copy_to(process->address_space, (uintptr_t) buffer_ptr, buffer, io_req.read.bytes_read);
     heap_free(buffer, count);
     LOG_UTRC("fd=%d, buffer=0x%lx, count=%ld, offset=%ld | result=%ld\n", fd, (uintptr_t) buffer_ptr, count, io_req.read.offset, io_req.read.bytes_read);
 
@@ -216,7 +216,7 @@ static syscall_ret_t syscall_fs_write(syscall_args_t* argument_data, uint32_t fd
     }
 
     char* buffer = heap_alloc(count);
-    vm_copy_from(buffer, process->address_space, (uintptr_t) buffer_ptr, count);
+    vma_copy_from(buffer, process->address_space, (uintptr_t) buffer_ptr, count);
 
     /// With O_APPEND every write goes to the current end of the file
     if(file->flags.append) {
@@ -927,7 +927,7 @@ static syscall_ret_t syscall_fs_getdents(syscall_args_t* argument_data, uint32_t
         return SYSCALL_RET_VALUE(0);
     }
 
-    vm_copy_to(process->address_space, (uintptr_t) buffer_ptr, buffer, used);
+    vma_copy_to(process->address_space, (uintptr_t) buffer_ptr, buffer, used);
     heap_free(buffer, count);
 
     LOG_UTRC("fd=%d, buffer=0x%lx, max_size=%ld, offset=%ld | result=%ld\n", fd, (uintptr_t) buffer_ptr, count, offset, used);
@@ -1022,7 +1022,7 @@ static syscall_ret_t syscall_fs_readlinkat(syscall_args_t* argument_data, uint32
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_FAULT);
     }
 
-    vm_copy_to(process->address_space, (uintptr_t) buffer_ptr, buffer, io_req.read.bytes_read);
+    vma_copy_to(process->address_space, (uintptr_t) buffer_ptr, buffer, io_req.read.bytes_read);
     heap_free(buffer, link_size);
 
     LOG_UTRC("fd=%d, buffer=0x%lx, max_size=%ld | result=%ld\n", fd, (uintptr_t) buffer_ptr, count, io_req.read.bytes_read);

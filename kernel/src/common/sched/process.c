@@ -17,7 +17,8 @@
 #include <lib/string.h>
 #include <memory/heap.h>
 #include <memory/ptm.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
+#include <memory/vmu.h>
 #include <stdint.h>
 
 // @note: 0 is reserved, the first process created becomes pid 1
@@ -89,7 +90,7 @@ static void process_destroy(process_t* process) {
     process_global_list_remove(process);
 
     if(process->address_space != nullptr) {
-        vm_address_space_destroy(process->address_space);
+        vmu_address_space_destroy(process->address_space);
     }
 
     if(process->current_working_dir != nullptr) {
@@ -156,7 +157,7 @@ process_t* process_fork(process_t* parent) {
         return nullptr;
     }
 
-    process->address_space = vm_fork(parent->address_space);
+    process->address_space = vmu_fork(parent->address_space);
     if(!process->address_space) {
         process_deref(process);
         return nullptr;
@@ -183,15 +184,13 @@ process_t* process_fork(process_t* parent) {
 }
 
 process_t* process_create_from_file(vfs_node_t* node, const ldr_process_load_info_t* load_info, vfs_node_t* current_working_dir, thread_t** out_thread) {
-    vm_address_space_t* process_address_space = heap_zalloc(sizeof(vm_address_space_t));
-    if(!ptm_init_user(process_address_space)) {
-        heap_free(process_address_space, sizeof(vm_address_space_t));
+    vma_address_space_t* process_address_space = vmu_new();
+    if(process_address_space == nullptr)
         return nullptr;
-    }
 
     size_t stack_virt_size = 1024 * PAGE_SIZE_DEFAULT;
     uintptr_t user_stack =
-        (uintptr_t) vm_map_anon(process_address_space, (void*) (MEMORY_USERSPACE_END - (10 * PAGE_SIZE_DEFAULT) - stack_virt_size), stack_virt_size, VM_PROT_RW, VM_CACHE_NORMAL, VM_FLAG_FIXED | VM_FLAG_ZERO | VM_FLAG_DYNAMICALLY_BACKED);
+        (uintptr_t) vmu_map_anon(process_address_space, (void*) (MEMORY_USERSPACE_END - (10 * PAGE_SIZE_DEFAULT) - stack_virt_size), stack_virt_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_FIXED | VMA_FLAG_ZERO | VMA_FLAG_DYNAMICALLY_BACKED);
 
     uintptr_t entry_point;
 
@@ -199,7 +198,7 @@ process_t* process_create_from_file(vfs_node_t* node, const ldr_process_load_inf
     bool success = ldr_setup_process(process_address_space, node, load_info, &user_stack_top, &entry_point);
     if(!success) {
         LOG_FAIL("process: failed to load process\n");
-        vm_address_space_destroy(process_address_space);
+        vmu_address_space_destroy(process_address_space);
         return nullptr;
     }
 
@@ -239,15 +238,13 @@ process_t* process_create_from_file(vfs_node_t* node, const ldr_process_load_inf
 }
 
 bool process_exec_from_file(process_t* current, vfs_node_t* node, const ldr_process_load_info_t* load_info, thread_t** out_thread) {
-    vm_address_space_t* process_address_space = heap_zalloc(sizeof(vm_address_space_t));
-    if(!ptm_init_user(process_address_space)) {
-        heap_free(process_address_space, sizeof(vm_address_space_t));
+    vma_address_space_t* process_address_space = vmu_new();
+    if(process_address_space == nullptr)
         return false;
-    }
 
     size_t stack_virt_size = 1024 * PAGE_SIZE_DEFAULT;
     uintptr_t user_stack =
-        (uintptr_t) vm_map_anon(process_address_space, (void*) (MEMORY_USERSPACE_END - (10 * PAGE_SIZE_DEFAULT) - stack_virt_size), stack_virt_size, VM_PROT_RW, VM_CACHE_NORMAL, VM_FLAG_FIXED | VM_FLAG_ZERO | VM_FLAG_DYNAMICALLY_BACKED);
+        (uintptr_t) vmu_map_anon(process_address_space, (void*) (MEMORY_USERSPACE_END - (10 * PAGE_SIZE_DEFAULT) - stack_virt_size), stack_virt_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_FIXED | VMA_FLAG_ZERO | VMA_FLAG_DYNAMICALLY_BACKED);
 
     uintptr_t entry_point;
 
@@ -255,7 +252,7 @@ bool process_exec_from_file(process_t* current, vfs_node_t* node, const ldr_proc
     bool success = ldr_setup_process(process_address_space, node, load_info, &user_stack_top, &entry_point);
     if(!success) {
         LOG_FAIL("process: failed to load process\n");
-        vm_address_space_destroy(process_address_space);
+        vmu_address_space_destroy(process_address_space);
         return false;
     }
 
@@ -290,12 +287,12 @@ bool process_exec_from_file(process_t* current, vfs_node_t* node, const ldr_proc
     fd_store_handle_execute(current->fd_store);
 
     /// Swap to the new address space before taking the old one down, the current core may still have it loaded
-    vm_address_space_t* old_address_space = current->address_space;
+    vma_address_space_t* old_address_space = current->address_space;
     current->address_space = process_address_space;
     ptm_load_address_space(process_address_space);
 
     /// The old address space is not used by anything anymore, tear it down
-    vm_address_space_destroy(old_address_space);
+    vmu_address_space_destroy(old_address_space);
 
     // @hack: this sucks so bad
     current_thread->tid = thread_allocate_id();

@@ -13,7 +13,7 @@
 #include <lib/types.h>
 #include <memory/pmm.h>
 #include <memory/ptm.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <protocol/bootinfo.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -25,6 +25,7 @@
 
 extern uint8_t g_apinit_start[]; // NOLINT
 extern uint8_t g_apinit_end[]; // NOLINT
+extern vma_address_space_t* g_vmk_global_address_space;
 
 // @note: Has to match `boot_info` in apinit.asm
 typedef struct [[gnu::packed]] {
@@ -86,7 +87,7 @@ void arch_start_aps() {
     memory_copy((void*) trampoline_virt, (void*) g_apinit_start, apinit_size);
 
     // the trampoline starts executing with no paging off, so the low physical page it runs from has to be identity mapped
-    ptm_map(g_vm_global_address_space, trampoline_phys, trampoline_phys, PAGE_SIZE_DEFAULT, VM_PROT_RWX, VM_CACHE_NORMAL, VM_PRIVILEGE_KERNEL, true, true);
+    ptm_map_identity(g_vmk_global_address_space, trampoline_phys, PAGE_SIZE_DEFAULT, VMA_PROT_RWX, VMA_CACHE_NORMAL);
 
     ap_info_t* ap_info = (ap_info_t*) (trampoline_virt + apinit_size);
     ap_info->cr3 = arch_cr_read_cr3();
@@ -114,7 +115,7 @@ void arch_start_aps() {
     for(uint64_t i = 1; i < core_count; i++) {
         uint32_t lapic_id = (uint32_t) g_init_boot_info->cpus[i].arch_id;
 
-        void* stack = vm_map_anon(g_vm_global_address_space, VM_NO_HINT, AP_STACK_SIZE, VM_PROT_RW, VM_CACHE_NORMAL, VM_FLAG_NONE);
+        void* stack = vmk_map_anon(VMA_NO_HINT, AP_STACK_SIZE, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_NONE);
         if(stack == nullptr) {
             arch_panic("failed to allocate the stack for core %lu\n", i);
         }

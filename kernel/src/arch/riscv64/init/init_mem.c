@@ -9,7 +9,7 @@
 #include <memory/pmm.h>
 #include <memory/ptm.h>
 #include <memory/slab.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 
 void init_stage_base_mem(uint32_t core_id) {
     pmm_init(core_id);

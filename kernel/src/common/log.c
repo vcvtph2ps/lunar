@@ -10,7 +10,7 @@
 #include <flanterm_backends/fb.h>
 #include <lib/math.h>
 #include <lib/types.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 
 // @todo: refactor this
 #define MAX_LOG_SINKS 8

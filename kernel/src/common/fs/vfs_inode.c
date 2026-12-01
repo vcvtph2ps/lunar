@@ -4,7 +4,7 @@
 #include <memory/heap.h>
 #include <memory/page_cache.h>
 #include <memory/ptm.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 
 static bool inode_cache_fill(void* context, uint64_t index, void* dest) {
     vfs_inode_t* inode = context;
@@ -126,7 +126,7 @@ bool vfs_inode_resize(vfs_inode_t* inode, size_t new_size) {
         uint64_t last_page = (old_size + PAGE_SIZE_DEFAULT - 1) / PAGE_SIZE_DEFAULT;
 
         /// Drop mappings at or past the new end first, so their ptes stop pinning the cached frames.
-        vm_unmap_file_range(inode->cache, first_page * PAGE_SIZE_DEFAULT);
+        vma_unmap_file_range(inode->cache, first_page * PAGE_SIZE_DEFAULT);
 
         /// Evicting those pages makes the page holding the new end refill with a zeroed tail.
         for(uint64_t index = first_page; index < last_page; index++) vfs_inode_mark_unreadable(inode, index);

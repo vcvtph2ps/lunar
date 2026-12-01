@@ -5,7 +5,7 @@
 #include <lib/string.h>
 #include <lib/types.h>
 #include <memory/heap.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <uacpi/acpi.h>
 #include <uacpi/resources.h>
 #include <uacpi/status.h>
@@ -404,7 +404,7 @@ void pci_early_init() {
 
         size_t bus_count = region->end_bus - region->start_bus + 1;
         size_t map_size = bus_count * 256 * 8 * PAGE_SIZE_DEFAULT;
-        region->mmio_base = (uint64_t) vm_map_direct(g_vm_global_address_space, VM_NO_HINT, ALIGN_UP(map_size, PAGE_SIZE_DEFAULT), VM_PROT_RW, VM_CACHE_DISABLE, region->phys_base, VM_FLAG_NO_PAGEDB);
+        region->mmio_base = (uint64_t) vmk_map_direct(VMA_NO_HINT, ALIGN_UP(map_size, PAGE_SIZE_DEFAULT), VMA_PROT_RW, VMA_CACHE_DISABLE, region->phys_base, VMA_FLAG_NO_PAGEDB);
 
         LOG_KTRC("PCI: ECAM segment %u mapped: phys=%lx virt=%lx size=%lx buses=%u-%u\n", region->segment, region->phys_base, region->mmio_base, map_size, region->start_bus, region->end_bus);
     }

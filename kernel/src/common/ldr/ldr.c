@@ -33,7 +33,7 @@ static bool ldr_read(vfs_node_t* node, size_t offset, void* buffer, size_t size,
     return true;
 }
 
-static bool ldr_setup_process_shebang(vm_address_space_t* address_space, vfs_node_t* node, const ldr_process_load_info_t* load_info, uintptr_t* inout_user_stack, uintptr_t* entry_point) {
+static bool ldr_setup_process_shebang(vma_address_space_t* address_space, vfs_node_t* node, const ldr_process_load_info_t* load_info, uintptr_t* inout_user_stack, uintptr_t* entry_point) {
     vfs_node_attr_t attributes;
     if(vfs_get_attributes_node(node, &attributes) != VFS_RESULT_OK) {
         LOG_FAIL("ldr: failed to get attributes of file\n");
@@ -193,7 +193,7 @@ static bool ldr_setup_process_shebang(vm_address_space_t* address_space, vfs_nod
     return result;
 }
 
-bool ldr_setup_process(vm_address_space_t* address_space, vfs_node_t* node, const ldr_process_load_info_t* load_info, uintptr_t* inout_user_stack, uintptr_t* entry_point) {
+bool ldr_setup_process(vma_address_space_t* address_space, vfs_node_t* node, const ldr_process_load_info_t* load_info, uintptr_t* inout_user_stack, uintptr_t* entry_point) {
     vfs_node_attr_t attributes;
     if(vfs_get_attributes_node(node, &attributes) != VFS_RESULT_OK) {
         LOG_FAIL("ldr: failed to get attributes of file\n");

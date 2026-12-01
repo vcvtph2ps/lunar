@@ -5,7 +5,7 @@
 #include <lib/list.h>
 #include <lib/types.h>
 #include <memory/heap.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stdint.h>
 #include <uacpi/acpi.h>
 #include <uacpi/tables.h>
@@ -123,7 +123,7 @@ static bool ioapic_is_absent(ioapic_t* ioapic) {
 }
 
 static void init_ioapic(struct acpi_madt_ioapic* entry) {
-    virt_addr_t mmio_virt = (virt_addr_t) vm_map_direct(g_vm_global_address_space, VM_NO_HINT, PAGE_SIZE_DEFAULT, VM_PROT_RW, VM_CACHE_DISABLE, entry->address, VM_FLAG_NO_PAGEDB);
+    virt_addr_t mmio_virt = (virt_addr_t) vmk_map_direct(VMA_NO_HINT, PAGE_SIZE_DEFAULT, VMA_PROT_RW, VMA_CACHE_DISABLE, entry->address, VMA_FLAG_NO_PAGEDB);
     if(mmio_virt == 0) {
         arch_panic("Failed to map ioapic MMIO region\n");
     }

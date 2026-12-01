@@ -7,10 +7,10 @@
 #include <common/userspace/syscall_defs.h>
 #include <common/userspace/userspace.h>
 #include <memory/page_cache.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
+#include <memory/vmu.h>
 #include <stdint.h>
 #include <uapi/mmem.h>
-
 
 static void log_prot(size_t prot) {
     log_print_lockless(LOG_LEVEL_STRC, "[%c%c%c]", (prot & UAPI_PROT_READ) != 0 ? 'R' : '-', (prot & UAPI_PROT_WRITE) != 0 ? 'W' : '-', (prot & UAPI_PROT_EXEC) != 0 ? 'E' : '-');
@@ -60,7 +60,7 @@ static syscall_ret_t syscall_vm_map(syscall_args_t* argument_data, void* hint, s
     (void) argument_data;
 
     // @note: Non readable mappings aren't supported
-    vm_protection_t vm_prot = VM_PROT_RO;
+    vma_protection_t vm_prot = VMA_PROT_RO;
     if(prot & UAPI_PROT_READ) {
         vm_prot.read = true;
     }
@@ -71,12 +71,12 @@ static syscall_ret_t syscall_vm_map(syscall_args_t* argument_data, void* hint, s
         vm_prot.execute = true;
     }
 
-    uint64_t vm_flags = VM_FLAG_NONE;
+    uint64_t vm_flags = VMA_FLAG_NONE;
     if(flags & UAPI_MAP_FIXED) {
-        vm_flags |= VM_FLAG_FIXED;
+        vm_flags |= VMA_FLAG_FIXED;
     }
     if(flags & UAPI_MAP_SHARED) {
-        vm_flags |= VM_FLAG_SHARED;
+        vm_flags |= VMA_FLAG_SHARED;
     }
 
     process_t* current_process = CPU_LOCAL_GET_CURRENT_THREAD()->common.process;
@@ -84,8 +84,8 @@ static syscall_ret_t syscall_vm_map(syscall_args_t* argument_data, void* hint, s
 
     virt_addr_t vaddr;
     if(flags & UAPI_MAP_ANON) {
-        vm_flags |= VM_FLAG_ZERO;
-        vaddr = (virt_addr_t) vm_map_anon(current_process->address_space, (void*) hint, aligned_size, vm_prot, VM_CACHE_NORMAL, vm_flags);
+        vm_flags |= VMA_FLAG_ZERO;
+        vaddr = (virt_addr_t) vmu_map_anon(current_process->address_space, (void*) hint, aligned_size, vm_prot, VMA_CACHE_NORMAL, vm_flags);
     } else {
         if(fd == (size_t) -1)
             return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
@@ -104,7 +104,7 @@ static syscall_ret_t syscall_vm_map(syscall_args_t* argument_data, void* hint, s
             return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
         }
 
-        vaddr = (virt_addr_t) vm_map_file(current_process->address_space, (void*) hint, aligned_size, vm_prot, VM_CACHE_NORMAL, vm_flags, vfs_inode_cache(inode), offset);
+        vaddr = (virt_addr_t) vmu_map_file(current_process->address_space, (void*) hint, aligned_size, vm_prot, VMA_CACHE_NORMAL, vm_flags, vfs_inode_cache(inode), offset);
         fd_store_file_put(file);
     }
 
@@ -123,7 +123,7 @@ static syscall_ret_t syscall_vm_unmap(syscall_args_t* argument_data, void* addr,
     }
 
     process_t* current_process = CPU_LOCAL_GET_CURRENT_THREAD()->common.process;
-    vm_unmap(current_process->address_space, addr, ALIGN_UP(size, PAGE_SIZE_DEFAULT));
+    vmu_unmap(current_process->address_space, addr, ALIGN_UP(size, PAGE_SIZE_DEFAULT));
     return SYSCALL_RET_VOID();
 }
 
@@ -140,7 +140,7 @@ static void syscall_vm_protect_trace(syscall_args_t* argument_data, void* addr, 
 syscall_ret_t syscall_vm_protect(syscall_args_t* argument_data, void* addr, size_t size, size_t prot) {
     (void) argument_data;
     // @note: Non readable mappings aren't supported
-    vm_protection_t vm_prot = VM_PROT_RO;
+    vma_protection_t vm_prot = VMA_PROT_RO;
     if(prot & UAPI_PROT_READ) {
         vm_prot.read = true;
     }
@@ -156,6 +156,6 @@ syscall_ret_t syscall_vm_protect(syscall_args_t* argument_data, void* addr, size
     }
 
     process_t* current_process = CPU_LOCAL_GET_CURRENT_THREAD()->common.process;
-    vm_rewrite_prot(current_process->address_space, (void*) addr, ALIGN_UP(size, PAGE_SIZE_DEFAULT), vm_prot);
+    vmu_rewrite_prot(current_process->address_space, (void*) addr, ALIGN_UP(size, PAGE_SIZE_DEFAULT), vm_prot);
     return SYSCALL_RET_VOID();
 }

@@ -18,20 +18,18 @@
 #include <memory/pagedb.h>
 #include <memory/pmm.h>
 #include <memory/pt_radix.h>
-#include <memory/ptm.h>
-#include <memory/vm.h>
+#include <memory/ptm_internal.h>
+#include <memory/vmk.h>
 #include <protocol/bootinfo.h>
 
 bool g_arch_pte_la57_enabled = false;
 static bool g_pat_supported = false;
 static bool g_huge_pages_support = false;
-
+extern vma_address_space_t* g_vmk_global_address_space;
 /// @brief: We need to keep the page tables below 4 gigabytes for ap init, or else we cannot load them in protected mode, leading to a triple fault
 uintptr_t g_ptm_4g_reserved_page = 0;
 
-extern vm_address_space_t* g_vm_global_address_space;
-
-static bool map_page(arch_pte_entry_t* top_level_page_table, uintptr_t vaddr, uintptr_t paddr, page_size_t page_size, vm_protection_t prot, vm_cache_t cache, vm_privilege_t privilege, bool global, bool no_pagedb) {
+static bool map_page(arch_pte_entry_t* top_level_page_table, uintptr_t vaddr, uintptr_t paddr, page_size_t page_size, vma_protection_t prot, vma_cache_t cache, vma_privilege_t privilege, bool global, bool no_pagedb) {
     uint32_t target_level = pte_page_size_to_level(page_size);
 
     pt_radix_walk_path_t path;
@@ -62,7 +60,7 @@ static bool map_page(arch_pte_entry_t* top_level_page_table, uintptr_t vaddr, ui
 
 static bool internal_ptm_physical(arch_pte_entry_t* top_level_page_table, uintptr_t vaddr, uintptr_t* paddr) {
     pt_radix_walk_path_t path;
-    pt_radix_walk_result_t res = pt_radix_walk(top_level_page_table, vaddr, 1, false, false, VM_PROT_RO, VM_PRIVILEGE_KERNEL, &path);
+    pt_radix_walk_result_t res = pt_radix_walk(top_level_page_table, vaddr, 1, false, false, VMA_PROT_RO, VMA_PRIVILEGE_KERNEL, &path);
     if(res == PT_RADIX_WALK_NOMEM)
         return false;
 
@@ -89,14 +87,14 @@ void ptm_flush_tlb_all(void) {
     arch_cr_write_cr3(arch_cr_read_cr3());
 }
 
-bool ptm_map(vm_address_space_t* address_space, virt_addr_t vaddr, phys_addr_t paddr, size_t length, vm_protection_t prot, vm_cache_t cache, vm_privilege_t privilege, bool global, bool no_pagedb) {
+static bool ptm_map_internal(vma_address_space_t* address_space, virt_addr_t vaddr, phys_addr_t paddr, size_t length, vma_protection_t prot, vma_cache_t cache, vma_privilege_t privilege, bool global, bool no_pagedb) {
     assert(vaddr % ARCH_PAGE_SIZE_4K == 0);
     assert(paddr % ARCH_PAGE_SIZE_4K == 0);
     assert(length % ARCH_PAGE_SIZE_4K == 0);
 
     if(!prot.read)
         LOG_WARN("Mapping with no read permission is not supported, ignoring\n");
-    spinlock_no_dpc_lock(&address_space->ptm.ptm_lock);
+    ptm_internal_acquire_lock(&address_space->ptm);
 
     arch_pte_entry_t* top = (arch_pte_entry_t*) PTM_TO_HHDM(address_space->ptm.top_level_page_table);
     for(size_t i = 0; i < length;) {
@@ -107,24 +105,38 @@ bool ptm_map(vm_address_space_t* address_space, virt_addr_t vaddr, phys_addr_t p
             cursize = ARCH_PAGE_SIZE_1G;
 
         if(!map_page(top, vaddr + i, paddr + i, cursize, prot, cache, privilege, global, no_pagedb)) {
-            spinlock_no_dpc_unlock(&address_space->ptm.ptm_lock);
+            ptm_internal_release_lock(&address_space->ptm);
             return false;
         }
         i += cursize;
     }
 
     ptm_flush_tlb(vaddr, length);
-    spinlock_no_dpc_unlock(&address_space->ptm.ptm_lock);
+    ptm_internal_release_lock(&address_space->ptm);
     return true;
 }
 
-bool ptm_rewrite(vm_address_space_t* address_space, uintptr_t vaddr, size_t length, vm_protection_t prot, vm_cache_t cache, vm_privilege_t privilege, bool global) {
+bool ptm_map(vma_address_space_t* address_space, virt_addr_t vaddr, phys_addr_t paddr, size_t length, vma_protection_t prot, vma_cache_t cache, vma_privilege_t privilege, bool global, bool no_pagedb) {
+    ptm_assert_address_range(privilege, vaddr, length);
+    return ptm_map_internal(address_space, vaddr, paddr, length, prot, cache, privilege, global, no_pagedb);
+}
+
+bool ptm_map_identity(vma_address_space_t* address_space, phys_addr_t paddr, size_t length, vma_protection_t prot, vma_cache_t cache) {
+    assert(address_space != nullptr && !address_space->is_user);
+    assert(paddr % ARCH_PAGE_SIZE_4K == 0);
+    assert(length % ARCH_PAGE_SIZE_4K == 0);
+    assertf(paddr < MEMORY_KERNELSPACE_START && length <= MEMORY_KERNELSPACE_START - paddr, "ptm: identity mapping 0x%016lx is not in the lower half\n", (uint64_t) paddr);
+    return ptm_map_internal(address_space, paddr, paddr, length, prot, cache, VMA_PRIVILEGE_KERNEL, true, true);
+}
+
+bool ptm_rewrite(vma_address_space_t* address_space, uintptr_t vaddr, size_t length, vma_protection_t prot, vma_cache_t cache, vma_privilege_t privilege, bool global) {
     assert(vaddr % ARCH_PAGE_SIZE_4K == 0);
     assert(length % ARCH_PAGE_SIZE_4K == 0);
+    ptm_assert_address_range(privilege, vaddr, length);
 
     if(!prot.read)
         LOG_FAIL("No-read mapping is not supported on x86_64\n");
-    spinlock_no_dpc_lock(&address_space->ptm.ptm_lock);
+    ptm_internal_acquire_lock(&address_space->ptm);
 
     for(size_t i = 0; i < length;) {
         arch_pte_entry_t* top = (arch_pte_entry_t*) PTM_TO_HHDM(address_space->ptm.top_level_page_table);
@@ -154,7 +166,7 @@ bool ptm_rewrite(vm_address_space_t* address_space, uintptr_t vaddr, size_t leng
             if((vaddr + i) % ps != 0 || length - i < ps) {
                 entry = pt_radix_break_large(table, index, level);
                 if(entry == 0) {
-                    spinlock_no_dpc_unlock(&address_space->ptm.ptm_lock);
+                    ptm_internal_release_lock(&address_space->ptm);
                     return false;
                 }
                 continue;
@@ -172,21 +184,22 @@ bool ptm_rewrite(vm_address_space_t* address_space, uintptr_t vaddr, size_t leng
         .type = IPI_TLB_FLUSH,
         .tlb_flush = { .vaddr = vaddr, .length = length },
     });
-    spinlock_no_dpc_unlock(&address_space->ptm.ptm_lock);
+    ptm_internal_release_lock(&address_space->ptm);
     return true;
 }
 
-void ptm_unmap(vm_address_space_t* address_space, uintptr_t vaddr, size_t length, bool no_pagedb) {
+void ptm_unmap(vma_address_space_t* address_space, uintptr_t vaddr, size_t length, bool no_pagedb) {
     assert(vaddr % ARCH_PAGE_SIZE_4K == 0);
     assert(length % ARCH_PAGE_SIZE_4K == 0);
+    ptm_assert_address_range(address_space->is_user ? VMA_PRIVILEGE_USER : VMA_PRIVILEGE_KERNEL, vaddr, length);
 
-    spinlock_no_dpc_lock(&address_space->ptm.ptm_lock);
+    ptm_internal_acquire_lock(&address_space->ptm);
 
     for(size_t i = 0; i < length;) {
         arch_pte_entry_t* top = (arch_pte_entry_t*) PTM_TO_HHDM(address_space->ptm.top_level_page_table);
         pt_radix_walk_path_t path;
 
-        pt_radix_walk_result_t res = pt_radix_walk(top, vaddr + i, 1, false, false, VM_PROT_RW, VM_PRIVILEGE_KERNEL, &path);
+        pt_radix_walk_result_t res = pt_radix_walk(top, vaddr + i, 1, false, false, VMA_PROT_RW, VMA_PRIVILEGE_KERNEL, &path);
         if(res == PT_RADIX_WALK_NOT_FOUND) {
             i += ARCH_PAGE_SIZE_4K;
             continue;
@@ -245,20 +258,25 @@ void ptm_unmap(vm_address_space_t* address_space, uintptr_t vaddr, size_t length
         .type = IPI_TLB_FLUSH,
         .tlb_flush = { .vaddr = vaddr, .length = length },
     });
-    spinlock_no_dpc_unlock(&address_space->ptm.ptm_lock);
+    ptm_internal_release_lock(&address_space->ptm);
 }
 
-bool ptm_physical(vm_address_space_t* address_space, uintptr_t vaddr, uintptr_t* paddr) {
-    spinlock_no_dpc_lock(&address_space->ptm.ptm_lock);
+bool ptm_physical(vma_address_space_t* address_space, uintptr_t vaddr, uintptr_t* paddr) {
+    assert(address_space != nullptr);
+    ptm_assert_address_range(address_space->is_user ? VMA_PRIVILEGE_USER : VMA_PRIVILEGE_KERNEL, vaddr, 1);
+
+    ptm_internal_acquire_lock(&address_space->ptm);
 
     arch_pte_entry_t* top = (arch_pte_entry_t*) PTM_TO_HHDM(address_space->ptm.top_level_page_table);
     bool result = internal_ptm_physical(top, vaddr, paddr);
 
-    spinlock_no_dpc_unlock(&address_space->ptm.ptm_lock);
+    ptm_internal_release_lock(&address_space->ptm);
     return result;
 }
 
-void ptm_load_address_space(vm_address_space_t* address_space) {
+void ptm_load_address_space(vma_address_space_t* address_space) {
+    assert(address_space != nullptr && "ptm: cannot load a null address space");
+    assert(address_space->ptm.top_level_page_table != 0);
     arch_cr_write_cr3(address_space->ptm.top_level_page_table);
 }
 
@@ -267,7 +285,7 @@ static void map_kernel() {
     for(size_t i = 0; i < g_init_boot_info->kernel_segment_count; i++) {
         bootinfo_segment_t* seg = &g_init_boot_info->kernel_segments[i];
 
-        vm_protection_t prot = {
+        vma_protection_t prot = {
             .read = (seg->flags & BOOTINFO_SEGMENT_FLAG_READ) != 0,
             .write = (seg->flags & BOOTINFO_SEGMENT_FLAG_WRITE) != 0,
             .execute = (seg->flags & BOOTINFO_SEGMENT_FLAG_EXECUTE) != 0,
@@ -278,7 +296,7 @@ static void map_kernel() {
         const size_t align_diff = seg->paddr - aligned_paddr;
         const size_t aligned_length = ALIGN_UP(seg->size + align_diff, ARCH_PAGE_SIZE_4K);
 
-        ptm_map(g_vm_global_address_space, aligned_vaddr, aligned_paddr, aligned_length, prot, VM_CACHE_NORMAL, VM_PRIVILEGE_KERNEL, true, true);
+        ptm_map(g_vmk_global_address_space, aligned_vaddr, aligned_paddr, aligned_length, prot, VMA_CACHE_NORMAL, VMA_PRIVILEGE_KERNEL, true, true);
     }
 
     for(size_t i = 0; i < g_init_boot_info->mm_entry_count; i++) {
@@ -291,7 +309,7 @@ static void map_kernel() {
         const size_t align_diff = entry->phys_base - aligned_paddr;
         const size_t aligned_length = ALIGN_UP(entry->length + align_diff, ARCH_PAGE_SIZE_4K);
 
-        ptm_map(g_vm_global_address_space, aligned_vaddr, aligned_paddr, aligned_length, VM_PROT_RW, VM_CACHE_NORMAL, VM_PRIVILEGE_KERNEL, true, true);
+        ptm_map(g_vmk_global_address_space, aligned_vaddr, aligned_paddr, aligned_length, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_PRIVILEGE_KERNEL, true, true);
     }
 
     arch_pte_entry_t* boot_top = (arch_pte_entry_t*) PTM_TO_HHDM(arch_cr_read_cr3() & ARCH_PTE_ADDR_MASK);
@@ -301,13 +319,13 @@ static void map_kernel() {
         uintptr_t pa;
         bool mapped = internal_ptm_physical(boot_top, va, &pa);
         assert(mapped);
-        ptm_map(g_vm_global_address_space, va, pa, ARCH_PAGE_SIZE_4K, VM_PROT_RO, VM_CACHE_NORMAL, VM_PRIVILEGE_KERNEL, true, true);
+        ptm_map(g_vmk_global_address_space, va, pa, ARCH_PAGE_SIZE_4K, VMA_PROT_RO, VMA_CACHE_NORMAL, VMA_PRIVILEGE_KERNEL, true, true);
     }
 
     for(uintptr_t va = g_init_boot_info->pfndb_start; va < g_init_boot_info->pfndb_start + g_init_boot_info->pfndb_size; va += ARCH_PAGE_SIZE_4K) {
         uintptr_t pa;
         if(internal_ptm_physical(boot_top, va, &pa))
-            ptm_map(g_vm_global_address_space, va, pa, ARCH_PAGE_SIZE_4K, VM_PROT_RW, VM_CACHE_NORMAL, VM_PRIVILEGE_KERNEL, true, true);
+            ptm_map(g_vmk_global_address_space, va, pa, ARCH_PAGE_SIZE_4K, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_PRIVILEGE_KERNEL, true, true);
     }
 }
 
@@ -316,14 +334,14 @@ static void page_fault_handler(arch_interrupt_frame_t* frame, void* ctx) {
     if(!frame->is_user) {
         arch_panic_int(frame);
     }
-    vm_fault_reason_t reason = VM_FAULT_UKKNOWN;
+    vma_fault_reason_t reason = VMA_FAULT_UKKNOWN;
     if((frame->error & (1 << 0)) == 0) {
-        reason = VM_FAULT_NOT_PRESENT;
+        reason = VMA_FAULT_NOT_PRESENT;
     } else if((frame->error & (1 << 1)) != 0) {
-        reason = VM_FAULT_WRITE_TO_RO;
+        reason = VMA_FAULT_WRITE_TO_RO;
     }
-    LOG_UTRC("addr=0x%016lx, type=%s\n", frame->interrupt_data, vm_fault_reason_to_string(reason));
-    if(!vm_handle_page_fault(frame->interrupt_data, reason)) {
+    LOG_UTRC("addr=0x%016lx, type=%s\n", frame->interrupt_data, vma_fault_reason_to_string(reason));
+    if(!vma_handle_page_fault(frame->interrupt_data, reason)) {
         // @todo: SIGSEGV
         user_assert(false && "SIGSEGV unimplemented");
         return;
@@ -357,34 +375,29 @@ void ptm_init_kernel(uint32_t core_id) {
     }
 
     if(!INIT_CORE_IS_BSP(core_id)) {
-        ptm_load_address_space(g_vm_global_address_space);
+        ptm_load_address_space(g_vmk_global_address_space);
         return;
     }
 
     memory_zero((void*) PTM_TO_HHDM(g_ptm_4g_reserved_page), PAGE_SIZE_DEFAULT);
 
-    g_vm_global_address_space = (void*) PTM_TO_HHDM(pmm_alloc_page(PMM_FLAG_ZERO | PMM_FLAG_PANIC));
-    g_vm_global_address_space->ptm.top_level_page_table = g_ptm_4g_reserved_page;
-    g_vm_global_address_space->ptm.ptm_lock = SPINLOCK_NO_DPC_INIT;
-    g_vm_global_address_space->lock = SPINLOCK_NO_DPC_INIT;
-    g_vm_global_address_space->regions_tree = vm_create_regions();
-    g_vm_global_address_space->start = MEMORY_KERNELSPACE_START;
-    g_vm_global_address_space->end = MEMORY_KERNELSPACE_END;
+    g_vmk_global_address_space->ptm.top_level_page_table = g_ptm_4g_reserved_page;
+    ptm_internal_init_kernel_lock(&g_vmk_global_address_space->ptm);
 
     g_pat_supported = arch_cpuid_is_feature_supported(ARCH_CPUID_FEATURE_PAT);
     g_huge_pages_support = arch_cpuid_is_feature_supported(ARCH_CPUID_FEATURE_PDPE1GB_PAGES);
     g_arch_pte_la57_enabled = (arch_cr_read_cr4() & (1u << 12)) != 0; /* CR4.LA57 */
 
-    arch_pte_entry_t* pml4 = (arch_pte_entry_t*) PTM_TO_HHDM(g_vm_global_address_space->ptm.top_level_page_table);
+    arch_pte_entry_t* pml4 = (arch_pte_entry_t*) PTM_TO_HHDM(g_vmk_global_address_space->ptm.top_level_page_table);
     for(int i = 256; i < 512; i++) {
         pml4[i] = ARCH_PTE_PRESENT | ARCH_PTE_RW | (pmm_alloc_page(PMM_FLAG_ZERO | PMM_FLAG_PANIC) & ARCH_PTE_ADDR_MASK);
     }
 
     map_kernel();
 
-    ptm_load_address_space(g_vm_global_address_space);
+    ptm_load_address_space(g_vmk_global_address_space);
     LOG_OKAY("switched to kernel page tables :33\n");
-    vm_init_kernel();
+    vmk_init();
 
     for(size_t i = 0; i < g_init_boot_info->framebuffer_count; i++) {
         bootinfo_framebuffer_t framebuffer = g_init_boot_info->framebuffers[i];
@@ -393,7 +406,7 @@ void ptm_init_kernel(uint32_t core_id) {
         const phys_addr_t align_diff = paddr - aligned_paddr;
         const size_t aligned_length = ALIGN_UP(framebuffer.size + align_diff, ARCH_PAGE_SIZE_4K);
 
-        const void* new_vaddr = vm_map_direct(g_vm_global_address_space, VM_NO_HINT, aligned_length, VM_PROT_RW, VM_CACHE_WRITE_COMBINE, aligned_paddr, VM_FLAG_NO_PAGEDB);
+        const void* new_vaddr = vmk_map_direct(VMA_NO_HINT, aligned_length, VMA_PROT_RW, VMA_CACHE_WRITE_COMBINE, aligned_paddr, VMA_FLAG_NO_PAGEDB);
         LOG_INFO("mapping framebuffer %zu, 0x%lx, 0x%lx, 0x%lx, 0x%lx, 0x%lx\n", i, paddr, aligned_paddr, align_diff, aligned_length, (uintptr_t) new_vaddr);
         g_init_boot_info->framebuffers[i].vaddr = (void*) ((uintptr_t) new_vaddr + align_diff);
     }
@@ -401,20 +414,21 @@ void ptm_init_kernel(uint32_t core_id) {
     interrupt_set_hardirq_handler(0x0E, page_fault_handler, nullptr);
 }
 
-bool ptm_init_user(vm_address_space_t* address_space) {
+bool ptm_init_user(vma_address_space_t* address_space) {
+    assert(address_space != nullptr);
+
     address_space->ptm.top_level_page_table = pmm_alloc_page(PMM_FLAG_ZERO);
     if(address_space->ptm.top_level_page_table == 0)
         return false;
 
-    address_space->ptm.ptm_lock = SPINLOCK_NO_DPC_INIT;
     address_space->is_user = true;
-    address_space->lock = SPINLOCK_NO_DPC_INIT;
-    address_space->regions_tree = vm_create_regions();
+    ptm_internal_user_lock(&address_space->ptm);
+    address_space->regions_tree = vma_create_regions();
     address_space->start = MEMORY_USERSPACE_START;
     address_space->end = MEMORY_USERSPACE_END;
 
     arch_pte_entry_t* user_pml4 = (arch_pte_entry_t*) PTM_TO_HHDM(address_space->ptm.top_level_page_table);
-    arch_pte_entry_t* kernel_pml4 = (arch_pte_entry_t*) PTM_TO_HHDM(g_vm_global_address_space->ptm.top_level_page_table);
+    arch_pte_entry_t* kernel_pml4 = (arch_pte_entry_t*) PTM_TO_HHDM(g_vmk_global_address_space->ptm.top_level_page_table);
     for(int i = 256; i < 512; i++) user_pml4[i] = kernel_pml4[i];
 
     return true;
@@ -457,7 +471,7 @@ static bool ptm_make_cow_page_table(arch_pte_entry_t* new_page_table_base, arch_
     return true;
 }
 
-bool ptm_cow_fault(vm_address_space_t* address_space, uintptr_t vaddr, vm_protection_t prot, vm_cache_t cache, bool global) {
+bool ptm_cow_fault(vma_address_space_t* address_space, uintptr_t vaddr, vma_protection_t prot, vma_cache_t cache, bool global) {
     virt_addr_t page_addr = ALIGN_DOWN(vaddr, ARCH_PAGE_SIZE_4K);
 
     uintptr_t phys;
@@ -470,7 +484,7 @@ bool ptm_cow_fault(vm_address_space_t* address_space, uintptr_t vaddr, vm_protec
         return false;
 
     uint32_t map_count = ATOMIC_LOAD(&page->allocated.map_count, ATOMIC_RELAXED);
-    vm_privilege_t priv = global ? VM_PRIVILEGE_KERNEL : VM_PRIVILEGE_USER;
+    vma_privilege_t priv = global ? VMA_PRIVILEGE_KERNEL : VMA_PRIVILEGE_USER;
 
     LOG_UTRC("cow fault vaddr=0x%lx, map_count=%u\n", vaddr, map_count);
     if(map_count == 1) {
@@ -493,22 +507,26 @@ bool ptm_cow_fault(vm_address_space_t* address_space, uintptr_t vaddr, vm_protec
     return true;
 }
 
-bool ptm_fork_user(vm_address_space_t* new_as, vm_address_space_t* parent_as) {
+bool ptm_fork_user(vma_address_space_t* new_as, vma_address_space_t* parent_as) {
+    assert(new_as != nullptr && parent_as != nullptr);
+    assert(parent_as->is_user);
+
     new_as->ptm.top_level_page_table = pmm_alloc_page(PMM_FLAG_ZERO);
     if(new_as->ptm.top_level_page_table == 0)
         return false;
 
-    new_as->ptm.ptm_lock = SPINLOCK_NO_DPC_INIT;
+    new_as->is_user = true;
+    ptm_internal_user_lock(&new_as->ptm);
 
-    spinlock_no_dpc_lock(&parent_as->ptm.ptm_lock);
+    ptm_internal_acquire_lock(&parent_as->ptm);
     bool success = ptm_make_cow_page_table((arch_pte_entry_t*) PTM_TO_HHDM(new_as->ptm.top_level_page_table), (arch_pte_entry_t*) PTM_TO_HHDM(parent_as->ptm.top_level_page_table), pte_top_level());
     if(!success) {
         arch_panic("ptm: failed to fork page tables\n");
     }
-    spinlock_no_dpc_unlock(&parent_as->ptm.ptm_lock);
+    ptm_internal_release_lock(&parent_as->ptm);
 
     arch_pte_entry_t* user_pml4 = (arch_pte_entry_t*) PTM_TO_HHDM(new_as->ptm.top_level_page_table);
-    arch_pte_entry_t* kernel_pml4 = (arch_pte_entry_t*) PTM_TO_HHDM(g_vm_global_address_space->ptm.top_level_page_table);
+    arch_pte_entry_t* kernel_pml4 = (arch_pte_entry_t*) PTM_TO_HHDM(g_vmk_global_address_space->ptm.top_level_page_table);
     for(int i = 256; i < 512; i++) user_pml4[i] = kernel_pml4[i];
 
     // @note: Ugh this sucks

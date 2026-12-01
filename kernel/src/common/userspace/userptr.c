@@ -3,7 +3,7 @@
 #include <lib/string.h>
 #include <lib/types.h>
 #include <memory/heap.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stdint.h>
 #include <uapi/limits.h>
 
@@ -22,7 +22,7 @@ userptr_t* userptr_create(uintptr_t user_pointer, size_t size) {
 
 #define USERPTR_SCAN_CHUNK 128
 
-static size_t userptr_measure_string(vm_address_space_t* as, uintptr_t addr, size_t max_size) {
+static size_t userptr_measure_string(vma_address_space_t* as, uintptr_t addr, size_t max_size) {
     char buffer[USERPTR_SCAN_CHUNK];
     size_t length = 0;
 
@@ -40,7 +40,7 @@ static size_t userptr_measure_string(vm_address_space_t* as, uintptr_t addr, siz
         size_t readable = math_min(to_page_end, max - length);
         size_t chunk_size = math_min(sizeof(buffer), math_min(to_page_end, readable));
 
-        if(!vm_copy_from(buffer, as, cur, chunk_size)) {
+        if(!vma_copy_from(buffer, as, cur, chunk_size)) {
             return SIZE_MAX;
         }
 
@@ -69,7 +69,7 @@ userptr_t* userptr_create_string(uintptr_t user_pointer, size_t max_size) {
     return userptr;
 }
 
-static size_t userptr_measure_array(vm_address_space_t* as, uintptr_t addr, size_t element_size) {
+static size_t userptr_measure_array(vma_address_space_t* as, uintptr_t addr, size_t element_size) {
     uint8_t buffer[USERPTR_SCAN_CHUNK];
     size_t length = 0;
 
@@ -90,7 +90,7 @@ static size_t userptr_measure_array(vm_address_space_t* as, uintptr_t addr, size
         if(chunk_size < element_size)
             chunk_size = element_size;
 
-        if(vm_copy_from(buffer, as, cur, chunk_size) != chunk_size)
+        if(vma_copy_from(buffer, as, cur, chunk_size) != chunk_size)
             return SIZE_MAX;
 
         for(size_t element = 0; element < chunk_size; element += element_size) {
@@ -116,7 +116,7 @@ userptr_t* userptr_create_array(uintptr_t user_pointer, size_t element_size) {
     if(element_size != 1 && element_size != 2 && element_size != 4 && element_size != 8)
         return nullptr;
 
-    vm_address_space_t* address_space = sched_arch_thread_current()->process->address_space;
+    vma_address_space_t* address_space = sched_arch_thread_current()->process->address_space;
     size_t size = userptr_measure_array(address_space, user_pointer, element_size);
     if(size == SIZE_MAX)
         return nullptr;
@@ -135,13 +135,13 @@ static inline bool userptr_in_bounds(const userptr_t* userptr, size_t offset, si
 bool userptr_write_full(userptr_t* userptr, const void* buffer) {
     assert(userptr != NULL);
     assert(buffer != NULL);
-    return vm_copy_to(userptr->address_space, userptr->user_ptr, buffer, userptr->size) == userptr->size;
+    return vma_copy_to(userptr->address_space, userptr->user_ptr, buffer, userptr->size) == userptr->size;
 }
 
 bool userptr_read_full(userptr_t* userptr, void* buffer) {
     assert(userptr != NULL);
     assert(buffer != NULL);
-    return vm_copy_from(buffer, userptr->address_space, userptr->user_ptr, userptr->size) == userptr->size;
+    return vma_copy_from(buffer, userptr->address_space, userptr->user_ptr, userptr->size) == userptr->size;
 }
 
 bool userptr_write(userptr_t* userptr, const void* buffer, size_t offset, size_t size) {
@@ -150,7 +150,7 @@ bool userptr_write(userptr_t* userptr, const void* buffer, size_t offset, size_t
     assert(userptr_in_bounds(userptr, offset, size));
     assert(offset <= UINTPTR_MAX - userptr->user_ptr);
 
-    return vm_copy_to(userptr->address_space, userptr->user_ptr + offset, buffer, size) == size;
+    return vma_copy_to(userptr->address_space, userptr->user_ptr + offset, buffer, size) == size;
 }
 
 bool userptr_read(userptr_t* userptr, void* buffer, size_t offset, size_t size) {
@@ -159,5 +159,5 @@ bool userptr_read(userptr_t* userptr, void* buffer, size_t offset, size_t size) 
     assert(userptr_in_bounds(userptr, offset, size));
     assert(offset <= UINTPTR_MAX - userptr->user_ptr);
 
-    return vm_copy_from(buffer, userptr->address_space, userptr->user_ptr + offset, size) == size;
+    return vma_copy_from(buffer, userptr->address_space, userptr->user_ptr + offset, size) == size;
 }

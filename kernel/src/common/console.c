@@ -9,7 +9,7 @@
 #include <lib/math.h>
 #include <lib/string.h>
 #include <lib/types.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 
 static struct flanterm_context** g_contexts = nullptr;
 static size_t g_context_count = 0;
@@ -20,14 +20,14 @@ static void* console_alloc(size_t size) {
     if(size == 0) {
         return nullptr;
     }
-    return vm_map_anon(g_vm_global_address_space, VM_NO_HINT, ALIGN_UP(size, PAGE_SIZE_DEFAULT), VM_PROT_RW, VM_CACHE_NORMAL, VM_FLAG_NONE);
+    return vmk_map_anon(VMA_NO_HINT, ALIGN_UP(size, PAGE_SIZE_DEFAULT), VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_NONE);
 }
 
 static void console_free(void* pointer, size_t size) {
     if(pointer == nullptr) {
         return;
     }
-    vm_unmap(g_vm_global_address_space, pointer, ALIGN_UP(size, PAGE_SIZE_DEFAULT));
+    vmk_unmap(pointer, ALIGN_UP(size, PAGE_SIZE_DEFAULT));
 }
 
 static struct flanterm_context* console_context(size_t framebuffer_index) {

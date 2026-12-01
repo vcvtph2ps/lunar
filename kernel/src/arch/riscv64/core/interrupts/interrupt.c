@@ -15,7 +15,7 @@
 #include <common/sync/wait_obj.h>
 #include <common/userspace/signal.h>
 #include <lib/helpers.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stdint.h>
 
 void riscv64_trap_handler(void);

@@ -32,7 +32,7 @@ arch_pte_entry_t pt_radix_break_large(arch_pte_entry_t* table, uint32_t index, u
     return parent_entry;
 }
 
-pt_radix_walk_result_t pt_radix_walk(arch_pte_entry_t* top_level_table, virt_addr_t vaddr, uint32_t target_level, bool allocate, bool split_large, vm_protection_t prot, vm_privilege_t privilege, pt_radix_walk_path_t* path) {
+pt_radix_walk_result_t pt_radix_walk(arch_pte_entry_t* top_level_table, virt_addr_t vaddr, uint32_t target_level, bool allocate, bool split_large, vma_protection_t prot, vma_privilege_t privilege, pt_radix_walk_path_t* path) {
     arch_pte_entry_t* current_table = top_level_table;
     path->step_count = 0;
 
@@ -51,7 +51,7 @@ pt_radix_walk_result_t pt_radix_walk(arch_pte_entry_t* top_level_table, virt_add
             if(!allocate)
                 return PT_RADIX_WALK_NOT_FOUND;
 
-            pmm_flag_t flags = PMM_FLAG_ZERO | (privilege == VM_PRIVILEGE_KERNEL ? PMM_FLAG_PANIC : 0);
+            pmm_flag_t flags = PMM_FLAG_ZERO | (privilege == VMA_PRIVILEGE_KERNEL ? PMM_FLAG_PANIC : 0);
             uintptr_t page = pmm_alloc_page(flags);
             if(page == 0)
                 return PT_RADIX_WALK_NOMEM;

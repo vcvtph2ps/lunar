@@ -1,11 +1,11 @@
 #pragma once
 
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stddef.h>
 #include <stdint.h>
 
 typedef struct {
-    vm_address_space_t* address_space;
+    vma_address_space_t* address_space;
     uintptr_t user_ptr;
     size_t size;
 } userptr_t;

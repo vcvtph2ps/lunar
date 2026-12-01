@@ -2,7 +2,7 @@
 #include <arch/x86_64/internal/gdt.h>
 #include <lib/string.h>
 #include <lib/types.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stddef.h>
 
 #define DEFINE_SEGMENT(ACCESS, FLAGS) { .limit_low = 0, .base_low = 0, .base_mid = 0, .access = (ACCESS), .limit_high_flags = ((FLAGS) << 4), .base_high = 0 }
@@ -47,9 +47,9 @@ void arch_gdt_init() {
     memory_copy(gdt, &g_arch_gdt_static_data, sizeof(arch_gdt_t));
     memory_zero(tss, sizeof(arch_gdt_tss_t));
 
-    virt_addr_t ist1_stack_virt = (virt_addr_t) vm_map_anon(g_vm_global_address_space, VM_NO_HINT, IST_PAGE_COUNT * PAGE_SIZE_DEFAULT, VM_PROT_RW, VM_CACHE_NORMAL, true);
-    virt_addr_t ist2_stack_virt = (virt_addr_t) vm_map_anon(g_vm_global_address_space, VM_NO_HINT, IST_PAGE_COUNT * PAGE_SIZE_DEFAULT, VM_PROT_RW, VM_CACHE_NORMAL, true);
-    virt_addr_t ist3_stack_virt = (virt_addr_t) vm_map_anon(g_vm_global_address_space, VM_NO_HINT, IST_PAGE_COUNT * PAGE_SIZE_DEFAULT, VM_PROT_RW, VM_CACHE_NORMAL, true);
+    virt_addr_t ist1_stack_virt = (virt_addr_t) vmk_map_anon(VMA_NO_HINT, IST_PAGE_COUNT * PAGE_SIZE_DEFAULT, VMA_PROT_RW, VMA_CACHE_NORMAL, true);
+    virt_addr_t ist2_stack_virt = (virt_addr_t) vmk_map_anon(VMA_NO_HINT, IST_PAGE_COUNT * PAGE_SIZE_DEFAULT, VMA_PROT_RW, VMA_CACHE_NORMAL, true);
+    virt_addr_t ist3_stack_virt = (virt_addr_t) vmk_map_anon(VMA_NO_HINT, IST_PAGE_COUNT * PAGE_SIZE_DEFAULT, VMA_PROT_RW, VMA_CACHE_NORMAL, true);
 
     tss->ist[1] = ist1_stack_virt + (IST_PAGE_COUNT * PAGE_SIZE_DEFAULT); // #NMI
     tss->ist[2] = ist2_stack_virt + (IST_PAGE_COUNT * PAGE_SIZE_DEFAULT); // #DF

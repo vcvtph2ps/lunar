@@ -21,7 +21,7 @@
 #include <lib/string.h>
 #include <lib/types.h>
 #include <memory/heap.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <uacpi/acpi.h>
 #include <uacpi/event.h>
 #include <uacpi/namespace.h>

@@ -5,7 +5,8 @@
 #include <lib/buffer.h>
 #include <lib/string.h>
 #include <memory/heap.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
+#include <memory/vmu.h>
 
 typedef enum : uint64_t {
     AUXV_NULL = 0,
@@ -53,7 +54,7 @@ static size_t info_block_size(const ldr_process_load_info_t* load_info) {
     return size;
 }
 
-static uintptr_t create_info_block(vm_address_space_t* address_space, const ldr_process_load_info_t* load_info, sysv_info_block_out_t* info_block) {
+static uintptr_t create_info_block(vma_address_space_t* address_space, const ldr_process_load_info_t* load_info, sysv_info_block_out_t* info_block) {
     size_t size_of_info_block = info_block_size(load_info);
 
     // Allocate one extra slot on each array so the terminator can be written safely.
@@ -67,7 +68,7 @@ static uintptr_t create_info_block(vm_address_space_t* address_space, const ldr_
         return 0;
     }
 
-    uintptr_t arg_block = (uintptr_t) vm_map_anon(address_space, VM_NO_HINT, ALIGN_UP(size_of_info_block, PAGE_SIZE_DEFAULT), VM_PROT_RW, VM_CACHE_NORMAL, VM_FLAG_ZERO);
+    uintptr_t arg_block = (uintptr_t) vmu_map_anon(address_space, VMA_NO_HINT, ALIGN_UP(size_of_info_block, PAGE_SIZE_DEFAULT), VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_ZERO);
     if(arg_block == 0) {
         return 0;
     }
@@ -75,7 +76,7 @@ static uintptr_t create_info_block(vm_address_space_t* address_space, const ldr_
     uintptr_t offset = 0;
     for(int i = 0; i < load_info->argc; i++) {
         size_t len = string_length(load_info->argv[i]) + 1;
-        vm_copy_to(address_space, arg_block + offset, (void*) load_info->argv[i], len);
+        vma_copy_to(address_space, arg_block + offset, (void*) load_info->argv[i], len);
         info_block->argv_p[i] = arg_block + offset;
         offset += len;
     }
@@ -83,7 +84,7 @@ static uintptr_t create_info_block(vm_address_space_t* address_space, const ldr_
 
     for(int i = 0; i < load_info->envc; i++) {
         size_t len = string_length(load_info->envp[i]) + 1;
-        vm_copy_to(address_space, arg_block + offset, (void*) load_info->envp[i], len);
+        vma_copy_to(address_space, arg_block + offset, (void*) load_info->envp[i], len);
         info_block->envp_p[i] = arg_block + offset;
         offset += len;
     }
@@ -93,7 +94,7 @@ static uintptr_t create_info_block(vm_address_space_t* address_space, const ldr_
 }
 
 
-bool sysv_load_abi(vm_address_space_t* address_space, uintptr_t* inout_user_stack, const ldr_process_load_info_t* load_info, const void* format_info) {
+bool sysv_load_abi(vma_address_space_t* address_space, uintptr_t* inout_user_stack, const ldr_process_load_info_t* load_info, const void* format_info) {
     sysv_info_block_out_t info_block;
     uintptr_t arg_block = create_info_block(address_space, load_info, &info_block);
     if(arg_block == 0 && (load_info->argc != 0 || load_info->envc != 0)) {
@@ -130,7 +131,7 @@ bool sysv_load_abi(vm_address_space_t* address_space, uintptr_t* inout_user_stac
 
     uintptr_t stack_pointer = ALIGN_DOWN(*inout_user_stack - stack_buf->size, 16);
     LOG_KTRC("stack_pointer=%p\n", (void*) stack_pointer);
-    vm_copy_to(address_space, stack_pointer, (void*) stack_buf->data, stack_buf->size);
+    vma_copy_to(address_space, stack_pointer, (void*) stack_buf->data, stack_buf->size);
 
     buffer_free(stack_buf);
 

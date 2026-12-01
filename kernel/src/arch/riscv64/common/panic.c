@@ -5,9 +5,10 @@
 #include <common/log.h>
 #include <lib/helpers.h>
 #include <lib/ksym.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stdarg.h>
 
+extern vma_address_space_t* g_vmk_global_address_space;
 static const char* g_name_table[20] = { "Instruction address misaligned",
                                         "Instruction access fault",
                                         "Illegal instruction",

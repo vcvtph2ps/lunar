@@ -6,9 +6,10 @@
 #include <common/log.h>
 #include <lib/helpers.h>
 #include <lib/ksym.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stdarg.h>
 
+extern vma_address_space_t* g_vmk_global_address_space;
 static const char* g_name_table[22] = { "Divide Error",
                                         "Debug Exception",
                                         "NMI Interrupt",
@@ -215,8 +216,8 @@ typedef struct [[gnu::packed]] x86_64_debug_stack_frame {
     log_print_lockless(LOG_LEVEL_FAIL, "cr2 = 0x%016lx [faulting address]\n", cr2);
     log_print_lockless(LOG_LEVEL_FAIL, "cr3 = 0x%016lx", cr3);
 
-    if(g_vm_global_address_space == nullptr) {
-        uint64_t kernel_cr3 = g_vm_global_address_space->ptm.top_level_page_table;
+    if(g_vmk_global_address_space == nullptr) {
+        uint64_t kernel_cr3 = g_vmk_global_address_space->ptm.top_level_page_table;
         if(cr3 == kernel_cr3) {
             log_print_lockless(LOG_LEVEL_FAIL, " [main kernel page table]\n");
         } else {

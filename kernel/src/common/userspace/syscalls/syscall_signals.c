@@ -12,7 +12,7 @@
 #include <lib/helpers.h>
 #include <lib/string.h>
 #include <memory/heap.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <uapi/signal.h>
 #include <uapi/types.h>
 
@@ -80,9 +80,7 @@ static void syscall_proc_sig_action_trace(syscall_args_t* argument_data, int32_t
 
     log_print_lockless(LOG_LEVEL_STRC, "signal=");
     log_signal_number(signal_number);
-    log_print_lockless(
-        LOG_LEVEL_STRC, ", new_action=0x%lx, old_action=0x%lx\n", (unsigned long) (uintptr_t) new_action, (unsigned long) (uintptr_t) old_action
-    );
+    log_print_lockless(LOG_LEVEL_STRC, ", new_action=0x%lx, old_action=0x%lx\n", (unsigned long) (uintptr_t) new_action, (unsigned long) (uintptr_t) old_action);
 }
 
 static syscall_ret_t syscall_proc_sig_action(syscall_args_t* argument_data, int32_t signal_number, void* new_action_ptr, void* old_action_ptr) {
@@ -101,7 +99,7 @@ static syscall_ret_t syscall_proc_sig_action(syscall_args_t* argument_data, int3
     uapi_signal_handler_t new_action;
     uapi_signal_handler_t old_action;
     if(new_action_ptr != nullptr) {
-        vm_copy_from(&new_action, process->address_space, (uintptr_t) new_action_ptr, sizeof(uapi_signal_handler_t));
+        vma_copy_from(&new_action, process->address_space, (uintptr_t) new_action_ptr, sizeof(uapi_signal_handler_t));
     }
 
     spinlock_lock(&process->signal_handler.lock);
@@ -117,7 +115,7 @@ static syscall_ret_t syscall_proc_sig_action(syscall_args_t* argument_data, int3
     spinlock_unlock(&process->signal_handler.lock);
 
     if(old_action_ptr != nullptr) {
-        vm_copy_to(process->address_space, (uintptr_t) old_action_ptr, &old_action, sizeof(uapi_signal_handler_t));
+        vma_copy_to(process->address_space, (uintptr_t) old_action_ptr, &old_action, sizeof(uapi_signal_handler_t));
     }
 
     return SYSCALL_RET_VALUE(0);
@@ -149,7 +147,7 @@ static syscall_ret_t syscall_proc_sig_mask(syscall_args_t* argument_data, int32_
         if(how != UAPI_SIGNAL_HOW_BLOCK && how != UAPI_SIGNAL_HOW_UNBLOCK && how != UAPI_SIGNAL_HOW_SETMASK) {
             return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
         }
-        vm_copy_from(&new_set, thread->process->address_space, (uintptr_t) set_ptr, sizeof(uapi_signal_set_t));
+        vma_copy_from(&new_set, thread->process->address_space, (uintptr_t) set_ptr, sizeof(uapi_signal_set_t));
         new_set = signal_mask_sanitize(new_set);
     }
 
@@ -168,7 +166,7 @@ static syscall_ret_t syscall_proc_sig_mask(syscall_args_t* argument_data, int32_
     spinlock_unlock(&thread->signal.lock);
 
     if(retrieve_ptr != nullptr) {
-        vm_copy_to(thread->process->address_space, (uintptr_t) retrieve_ptr, &old_set, sizeof(uapi_signal_set_t));
+        vma_copy_to(thread->process->address_space, (uintptr_t) retrieve_ptr, &old_set, sizeof(uapi_signal_set_t));
     }
     return SYSCALL_RET_VALUE(0);
 }

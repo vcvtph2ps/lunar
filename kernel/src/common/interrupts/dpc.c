@@ -19,7 +19,7 @@ void dpc_init(uint32_t core_id) {
         g_dpc_cache = slab_cache_create("dpc_cache", sizeof(dpc_t), alignof(dpc_t));
     }
 
-    CPU_LOCAL_GET_SELF()->dpc_queue.stack_pointer_top = (uintptr_t) vm_map_anon(g_vm_global_address_space, VM_NO_HINT, DPC_STACK_SIZE, VM_PROT_RW, VM_CACHE_NORMAL, true) + DPC_STACK_SIZE;
+    CPU_LOCAL_GET_SELF()->dpc_queue.stack_pointer_top = (uintptr_t) vmk_map_anon(VMA_NO_HINT, DPC_STACK_SIZE, VMA_PROT_RW, VMA_CACHE_NORMAL, true) + DPC_STACK_SIZE;
     CPU_LOCAL_GET_SELF()->dpc_queue.queue = LIST_INIT;
     CPU_LOCAL_GET_SELF()->dpc_queue.queue_lock = SPINLOCK_NO_INT_INIT;
 }

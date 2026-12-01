@@ -7,7 +7,7 @@
 #include <lib/math.h>
 #include <lib/types.h>
 #include <memory/pmm.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 
 struct framebuffer {
     framebuffer_mode_t mode;

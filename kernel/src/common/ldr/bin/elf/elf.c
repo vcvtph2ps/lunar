@@ -1,16 +1,17 @@
 #include <common/assert.h>
+#include <common/fs/io.h>
+#include <common/fs/vfs.h>
 #include <common/ldr/abi/sysv.h>
 #include <common/ldr/bin/elf.h>
+#include <common/ldr/ldr.h>
 #include <common/log.h>
+#include <lib/string.h>
+#include <lib/types.h>
+#include <memory/heap.h>
+#include <memory/vmk.h>
+#include <memory/vmu.h>
 
-#include "common/fs/io.h"
-#include "common/fs/vfs.h"
-#include "common/ldr/ldr.h"
 #include "elf_fmt.h"
-#include "lib/string.h"
-#include "lib/types.h"
-#include "memory/heap.h"
-#include "memory/vm.h"
 
 
 #if defined(__x86_64__)
@@ -69,7 +70,7 @@ typedef struct {
     uintptr_t image_offset;
 } elf_image_allocation_t;
 
-static bool internal_allocate_for_image(vm_address_space_t* address_space, const elf64_elf_header_t* elf_header, const elf64_program_header_t* phdr_cache, elf_image_allocation_t* out_allocation) {
+static bool internal_allocate_for_image(vma_address_space_t* address_space, const elf64_elf_header_t* elf_header, const elf64_program_header_t* phdr_cache, elf_image_allocation_t* out_allocation) {
     elf_image_allocation_t allocation = { 0 };
     allocation.image_start_address = UINTPTR_MAX;
     allocation.image_end_address = 0;
@@ -92,12 +93,12 @@ static bool internal_allocate_for_image(vm_address_space_t* address_space, const
     LOG_KTRC("target_allocation = 0x%lx, image_size = 0x%lx\n", target_allocation, image_size);
 
     if(elf_header->type == ELF_TYPE_DYN) {
-        uintptr_t allocated = (virt_addr_t) vm_map_anon(address_space, VM_NO_HINT, image_size, VM_PROT_RW, VM_CACHE_NORMAL, VM_FLAG_ZERO);
+        uintptr_t allocated = (virt_addr_t) vmu_map_anon(address_space, VMA_NO_HINT, image_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_ZERO);
         assert(allocated != 0 && "Failed to allocate memory for elf image");
         allocation.image_offset = allocated;
     } else {
         LOG_KTRC("target_allocation = 0x%lx\n", target_allocation);
-        virt_addr_t result_vaddr = (virt_addr_t) vm_map_anon(address_space, (void*) target_allocation, image_size, VM_PROT_RW, VM_CACHE_NORMAL, VM_FLAG_ZERO | VM_FLAG_FIXED);
+        virt_addr_t result_vaddr = (virt_addr_t) vmu_map_anon(address_space, (void*) target_allocation, image_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_ZERO | VMA_FLAG_FIXED);
         assert(result_vaddr != 0 && "Failed to allocate memory for elf image");
     }
     LOG_KTRC("image_slide = 0x%lx, image_size = 0x%lx\n", allocation.image_offset, image_size);
@@ -108,15 +109,15 @@ static bool internal_allocate_for_image(vm_address_space_t* address_space, const
     return true;
 }
 
-static bool internal_elf_handle_pt_load(vm_address_space_t* address_space, vfs_node_t* node, size_t phdr_index, elf64_program_header_t* phdr, elf_image_allocation_t* allocation) {
-    vm_protection_t flags = VM_PROT_NO_ACCESS;
+static bool internal_elf_handle_pt_load(vma_address_space_t* address_space, vfs_node_t* node, size_t phdr_index, elf64_program_header_t* phdr, elf_image_allocation_t* allocation) {
+    vma_protection_t flags = VMA_PROT_NO_ACCESS;
     flags.read = (phdr->flags & ELF_PROG_FLAGS_READ) != 0;
     flags.write = (phdr->flags & ELF_PROG_FLAGS_WRITE) != 0;
     flags.execute = (phdr->flags & ELF_PROG_FLAGS_EXECUTE) != 0;
 
     uintptr_t start_vaddr = ALIGN_DOWN(allocation->image_offset + phdr->vaddr, PAGE_SIZE_DEFAULT);
     uintptr_t end_vaddr = ALIGN_UP(allocation->image_offset + phdr->vaddr + phdr->mem_size, PAGE_SIZE_DEFAULT);
-    vm_rewrite_prot(address_space, (void*) start_vaddr, end_vaddr - start_vaddr, flags);
+    vmu_rewrite_prot(address_space, (void*) start_vaddr, end_vaddr - start_vaddr, flags);
 
     // @todo: we must bounce buffer user io...
     void* phdr_data = heap_alloc(phdr->file_size);
@@ -135,12 +136,12 @@ static bool internal_elf_handle_pt_load(vm_address_space_t* address_space, vfs_n
         return false;
     }
 
-    vm_copy_to(address_space, allocation->image_offset + phdr->vaddr, phdr_data, phdr->file_size);
+    vma_copy_to(address_space, allocation->image_offset + phdr->vaddr, phdr_data, phdr->file_size);
     heap_free(phdr_data, phdr->file_size);
     return true;
 }
 
-static bool internal_elf_handle_pt_interp(vm_address_space_t* address_space, vfs_node_t* node, elf64_program_header_t* phdr, elf_loader_info_t* out_loader_info) {
+static bool internal_elf_handle_pt_interp(vma_address_space_t* address_space, vfs_node_t* node, elf64_program_header_t* phdr, elf_loader_info_t* out_loader_info) {
     void* phdr_data = heap_alloc(phdr->file_size);
     io_request_t io_req;
     io_req.type = IO_REQUEST_READ;
@@ -180,7 +181,7 @@ static bool internal_elf_handle_pt_interp(vm_address_space_t* address_space, vfs
     return true;
 }
 
-static bool internal_elf_load_image(vm_address_space_t* address_space, elf64_elf_header_t* elf_header, vfs_node_t* node, elf_loader_info_t* out_loader_info) {
+static bool internal_elf_load_image(vma_address_space_t* address_space, elf64_elf_header_t* elf_header, vfs_node_t* node, elf_loader_info_t* out_loader_info) {
     elf_image_allocation_t allocation = {};
 
     elf64_program_header_t* phdr_cache = heap_alloc(sizeof(elf64_program_header_t) * elf_header->program_header_count);
@@ -260,7 +261,7 @@ static bool internal_elf_load_image(vm_address_space_t* address_space, elf64_elf
     return true;
 }
 
-bool elf_load_file(vm_address_space_t* address_space, vfs_node_t* node, elf_loader_info_t* out_elf_loader_info) {
+bool elf_load_file(vma_address_space_t* address_space, vfs_node_t* node, elf_loader_info_t* out_elf_loader_info) {
     vfs_node_attr_t attributes;
     if(vfs_get_attributes_node(node, &attributes) != VFS_RESULT_OK) {
         LOG_FAIL("elf: failed to get attributes of elf file");
@@ -304,7 +305,7 @@ bool elf_load_file(vm_address_space_t* address_space, vfs_node_t* node, elf_load
     return true;
 }
 
-static bool elf_load_file_ldr(vm_address_space_t* address_space, vfs_node_t* node, ldr_image_info_t* out_image, void* out_format_info) {
+static bool elf_load_file_ldr(vma_address_space_t* address_space, vfs_node_t* node, ldr_image_info_t* out_image, void* out_format_info) {
     elf_loader_info_t* loader_info = heap_alloc(sizeof(elf_loader_info_t));
     if(loader_info == nullptr) {
         LOG_FAIL("elf: failed to allocate loader info\n");

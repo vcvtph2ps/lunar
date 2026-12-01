@@ -17,7 +17,7 @@
 #include <memory/heap.h>
 #include <memory/pagedb.h>
 #include <memory/ptm.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stdint.h>
 #include <uacpi/kernel_api.h>
 #include <uacpi/log.h>
@@ -92,7 +92,7 @@ void* uacpi_kernel_map(uacpi_phys_addr paddr, uacpi_size length) {
         return PTM_TO_HHDM(paddr);
     }
 
-    virt_addr_t vaddr = (virt_addr_t) vm_map_direct(g_vm_global_address_space, VM_NO_HINT, aligned_length, VM_PROT_RW, VM_CACHE_DISABLE, aligned_paddr, VM_FLAG_NO_PAGEDB);
+    virt_addr_t vaddr = (virt_addr_t) vmk_map_direct(VMA_NO_HINT, aligned_length, VMA_PROT_RW, VMA_CACHE_DISABLE, aligned_paddr, VMA_FLAG_NO_PAGEDB);
     if(vaddr == 0) {
         LOG_FAIL("uacpi: failed to map physical address %p, length=%zu\n", (void*) paddr, length);
         return nullptr;
@@ -112,7 +112,7 @@ void uacpi_kernel_unmap(void* addr, uacpi_size length) {
         return;
     }
 
-    vm_unmap(g_vm_global_address_space, (void*) aligned_addr, aligned_length);
+    vmk_unmap((void*) aligned_addr, aligned_length);
 }
 
 static void uacpi_kernel_vlog(uacpi_log_level level, const uacpi_char* fmt, uacpi_va_list args) {

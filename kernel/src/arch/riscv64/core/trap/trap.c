@@ -7,7 +7,7 @@
 #include <common/sched/process.h>
 #include <common/userspace/signal.h>
 #include <memory/ptm.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stdint.h>
 
 #define SCAUSE_INTERRUPT_BIT (1ull << 63)
@@ -57,16 +57,16 @@ static void handle_page_fault(arch_interrupt_frame_t* frame, uint64_t cause) {
         arch_panic_int(frame);
     }
 
-    vm_fault_reason_t reason = VM_FAULT_NOT_PRESENT;
+    vma_fault_reason_t reason = VMA_FAULT_NOT_PRESENT;
     if(cause == SCAUSE_STORE_PAGE_FAULT) {
         thread_t* thread = &CPU_LOCAL_GET_CURRENT_THREAD()->common;
         uintptr_t physical;
         if(thread->process != nullptr && ptm_physical(thread->process->address_space, frame->stval, &physical)) {
-            reason = VM_FAULT_WRITE_TO_RO;
+            reason = VMA_FAULT_WRITE_TO_RO;
         }
     }
 
-    if(!vm_handle_page_fault(frame->stval, reason)) {
+    if(!vma_handle_page_fault(frame->stval, reason)) {
         arch_panic_int(frame);
     }
 

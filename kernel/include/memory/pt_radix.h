@@ -2,7 +2,7 @@
 #include <common/memory.h>
 #include <memory/pte.h>
 #include <memory/ptm.h>
-#include <memory/vm.h>
+#include <memory/vmk.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -40,7 +40,7 @@ static inline uint64_t pt_radix_table_pfn(const arch_pte_entry_t* table) {
  * @param privilege Privilege hints for intermediate entry flag widening
  * @param[out] path Filled with one step per level visited
  */
-pt_radix_walk_result_t pt_radix_walk(arch_pte_entry_t* top_level_table, virt_addr_t vaddr, uint32_t target_level, bool allocate, bool split_large, vm_protection_t prot, vm_privilege_t privilege, pt_radix_walk_path_t* path);
+pt_radix_walk_result_t pt_radix_walk(arch_pte_entry_t* top_level_table, virt_addr_t vaddr, uint32_t target_level, bool allocate, bool split_large, vma_protection_t prot, vma_privilege_t privilege, pt_radix_walk_path_t* path);
 
 /**
  * @brief Break a large page entry into smaller child entries
