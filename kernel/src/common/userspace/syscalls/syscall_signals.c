@@ -260,8 +260,9 @@ static syscall_ret_t syscall_proc_sig_send_return(syscall_args_t* argument_data)
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_FAULT);
     }
 
-    /// restore the signal mask that was in place before the handler ran
     spinlock_lock(&thread->signal.lock);
+
+    /// restore the signal mask that was in place before the handler ran
     thread->signal.masked_signal_set = signal_mask_sanitize(context.sigmask);
     spinlock_unlock(&thread->signal.lock);
 
