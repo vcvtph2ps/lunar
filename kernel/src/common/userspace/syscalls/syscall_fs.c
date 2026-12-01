@@ -101,12 +101,15 @@ static syscall_ret_t syscall_fs_open(syscall_args_t* argument_data, void* path_p
     };
     bool close_on_execute = (flags & UAPI_O_CLOEXEC) != 0;
 
+    /// A trailing slash or O_DIRECTORY requires the resolved node to be a directory
+    bool wants_directory = (flags & UAPI_O_DIRECTORY) != 0 || (path_size >= 2 && path[path_size - 2] == '/');
+
     if(result == VFS_RESULT_OK && create && exclusive) {
         /// The entry already exists and O_EXCL was passed
         vfs_node_put(out_result_node);
         out_result_node = nullptr;
         result = VFS_RESULT_ERR_EXISTS;
-    } else if(result == VFS_RESULT_ERR_NOT_FOUND && create) {
+    } else if(result == VFS_RESULT_ERR_NOT_FOUND && create && !wants_directory) {
         result = vfs_create(&vfs_path, VFS_NODE_TYPE_FILE, permissions_from_posix_mode(mode), &out_result_node);
     } else if(result == VFS_RESULT_OK && truncate && fd_access.write) {
         /// O_TRUNC is ignored unless the file is opened for writing
@@ -116,7 +119,12 @@ static syscall_ret_t syscall_fs_open(syscall_args_t* argument_data, void* path_p
             out_result_node = nullptr;
         }
     }
-    // @todo: UAPI_O_DIRECTORY
+
+    if(result == VFS_RESULT_OK && wants_directory && out_result_node->type != VFS_NODE_TYPE_DIR) {
+        vfs_node_put(out_result_node);
+        out_result_node = nullptr;
+        result = VFS_RESULT_ERR_NOT_DIR;
+    }
 
     LOG_UTRC("pathname=%s, flags=%x, mode=%d | result=%d\n", path, flags, mode, result);
     heap_free(path, path_size);
