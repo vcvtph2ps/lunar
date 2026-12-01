@@ -269,7 +269,7 @@ static syscall_ret_t syscall_fs_write(syscall_args_t* argument_data, uint32_t fd
 /// Seek from end of file.
 #define SEEK_END 2
 
-SYSCALL_DEFINE(syscall_fs_seek, SYSCALL_FS_SEEK, void, uint32_t, fd, int64_t, offset, int, whence);
+SYSCALL_DEFINE(syscall_fs_seek, SYSCALL_FS_SEEK, int64_t, uint32_t, fd, int64_t, offset, int, whence);
 static syscall_ret_t syscall_fs_seek(syscall_args_t* argument_data, uint32_t fd, int64_t offset, int whence) {
     (void) argument_data;
 
@@ -311,7 +311,7 @@ static syscall_ret_t syscall_fs_seek(syscall_args_t* argument_data, uint32_t fd,
     file->offset = new_offset;
     LOG_UTRC("fd=%d offset=%ld whence=%d | result=%ld\n", fd, offset, whence, new_offset);
     fd_store_file_put(file);
-    return SYSCALL_RET_VALUE(0);
+    return SYSCALL_RET_VALUE(new_offset);
 }
 
 SYSCALL_DEFINE(syscall_fs_getcwd, SYSCALL_FS_GETCWD, void, void*, buffer, size_t, size);
