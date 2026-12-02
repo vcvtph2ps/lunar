@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <uapi/event.h>
+#include <uapi/fcntl.h>
 #include <uapi/limits.h>
 #include <uapi/types.h>
 
@@ -28,8 +29,8 @@ bool syscall_kevent_timeout(const uapi_timespec_t* timespec, uint64_t* out_ms) {
     return true;
 }
 
-SYSCALL_DEFINE(syscall_fs_kqueue, SYSCALL_FS_KQUEUE, int32_t);
-static syscall_ret_t syscall_fs_kqueue(syscall_args_t* argument_data) {
+SYSCALL_DEFINE(syscall_fs_kqueue, SYSCALL_FS_KQUEUE, int32_t, int, flags);
+static syscall_ret_t syscall_fs_kqueue(syscall_args_t* argument_data, int flags) {
     (void) argument_data;
 
     process_t* process = CPU_LOCAL_GET_CURRENT_THREAD()->common.process;
@@ -45,7 +46,8 @@ static syscall_ret_t syscall_fs_kqueue(syscall_args_t* argument_data) {
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_NOMEM);
     }
 
-    uint32_t fd = fd_store_insert_file(process->fd_store, file, false);
+    bool close_on_execute = flags & UAPI_O_CLOEXEC;
+    uint32_t fd = fd_store_insert_file(process->fd_store, file, close_on_execute);
     LOG_UTRC("result=%d\n", fd);
     return SYSCALL_RET_VALUE(fd);
 }
