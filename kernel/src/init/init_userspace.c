@@ -1,4 +1,5 @@
 #include <common/arch.h>
+#include <common/cmdline.h>
 #include <common/fs/vfs.h>
 #include <common/init.h>
 #include <common/ldr/ldr.h>
@@ -28,10 +29,10 @@ static const char* g_init_search_locations_string = INIT_SEARCH_LOCATIONS;
 
 #undef _
 
-static bool try_load(size_t search_location, vfs_node_t* node, process_t** out_process, thread_t** out_thread) {
+static bool try_load(const char* path, vfs_node_t* node, process_t** out_process, thread_t** out_thread) {
     ldr_process_load_info_t load_info;
 
-    char* argv[] = { (char*) g_init_search_locations[search_location] };
+    char* argv[] = { (char*) path };
     char* envp[] = {};
 
     load_info.argv = (const char**) argv;
@@ -59,24 +60,37 @@ void init_stage_userspace(uint32_t core_id) {
     }
     syscall_init();
 
-    size_t num_init_locations = sizeof(g_init_search_locations) / sizeof(g_init_search_locations[0]);
+    const char* init_override = nullptr;
+    const char* const* init_locations;
+    size_t num_init_locations;
+
+    if(cmdline_get_init_path(&init_override)) {
+        init_locations = &init_override;
+        num_init_locations = 1;
+    } else {
+        init_locations = g_init_search_locations;
+        num_init_locations = sizeof(g_init_search_locations) / sizeof(g_init_search_locations[0]);
+    }
 
     process_t* process = nullptr;
     thread_t* thread = nullptr;
 
     for(size_t i = 0; i < num_init_locations; i++) {
         vfs_node_t* node;
-        vfs_result_t result = vfs_lookup(&VFS_MAKE_ABS_PATH(g_init_search_locations[i]), true, &node);
+        vfs_result_t result = vfs_lookup(&VFS_MAKE_ABS_PATH(init_locations[i]), true, &node);
         if(result != VFS_RESULT_OK)
             continue;
 
-        bool loaded = try_load(i, node, &process, &thread);
+        bool loaded = try_load(init_locations[i], node, &process, &thread);
         vfs_node_put(node);
         if(loaded)
             break;
     }
 
     if(process == nullptr) {
+        if(init_override != nullptr) {
+            arch_panic("init: failed to load init process from '%s'\n", init_override);
+        }
         arch_panic("init: failed to find init process\nsearched the following paths:\n%s\n", g_init_search_locations_string);
     }
 

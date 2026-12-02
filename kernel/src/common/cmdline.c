@@ -18,6 +18,9 @@ typedef struct {
 static bool g_stop_at_stage_set = false;
 static init_stage_t g_stop_at_stage = INIT_STAGE_BASE_MEM;
 
+static bool g_init_path_set = false;
+static char g_init_path[CMDLINE_MAX_VALUE_LENGTH];
+
 static bool cmdline_is_whitespace(char c) {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r';
 }
@@ -46,8 +49,22 @@ static bool handle_stop_at_stage(const char* value) {
     return true;
 }
 
+static bool handle_init(const char* value) {
+    int length = string_length(value);
+    if(length <= 0 || (size_t) length + 1 > sizeof(g_init_path)) {
+        LOG_WARN("cmdline: invalid or too long init path\n");
+        return false;
+    }
+
+    memory_copy(g_init_path, value, (size_t) length);
+    g_init_path[length] = '\0';
+    g_init_path_set = true;
+    return true;
+}
+
 static const cmdline_option_t g_cmdline_options[] = {
     { .name = "stop_at_stage", .handler = handle_stop_at_stage },
+    { .name = "init", .handler = handle_init },
 };
 
 bool cmdline_get_stop_at_stage(init_stage_t* stage) {
@@ -57,6 +74,17 @@ bool cmdline_get_stop_at_stage(init_stage_t* stage) {
 
     if(stage != nullptr) {
         *stage = g_stop_at_stage;
+    }
+    return true;
+}
+
+bool cmdline_get_init_path(const char** path) {
+    if(!g_init_path_set) {
+        return false;
+    }
+
+    if(path != nullptr) {
+        *path = g_init_path;
     }
     return true;
 }
