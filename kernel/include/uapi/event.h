@@ -9,6 +9,9 @@
 #define UAPI_EVFILT_READ (-1)
 #define UAPI_EVFILT_WRITE (-2)
 
+#define UAPI_EVFILT_SIGNAL (-6)
+#define UAPI_EVFILT_TIMER (-7)
+
 /// @brief Change flags
 #define UAPI_EV_ADD (1 << 0)
 #define UAPI_EV_DELETE (1 << 1)
