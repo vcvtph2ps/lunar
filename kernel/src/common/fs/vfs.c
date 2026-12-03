@@ -329,11 +329,11 @@ vfs_result_t vfs_poll_node(vfs_node_t* node, io_poll_state_t* out_state) {
     return result;
 }
 
-wait_obj_t* vfs_get_poll_wait_obj_node(vfs_node_t* node, bool write) {
-    if(node == nullptr || node->ops == nullptr || node->ops->get_poll_wait_obj == nullptr) {
+poll_head_t* vfs_get_poll_head_node(vfs_node_t* node, bool write) {
+    if(node == nullptr || node->ops == nullptr || node->ops->get_poll_head == nullptr) {
         return nullptr;
     }
-    return node->ops->get_poll_wait_obj(node, write);
+    return node->ops->get_poll_head(node, write);
 }
 
 vfs_result_t vfs_truncate_node(vfs_node_t* node, size_t size) {

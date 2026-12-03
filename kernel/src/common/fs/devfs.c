@@ -2,11 +2,10 @@
 #include <common/fs/vfs.h>
 #include <common/sync/lock.h>
 #include <common/sync/spinlock.h>
+#include <lib/helpers.h>
 #include <lib/list.h>
 #include <lib/string.h>
 #include <memory/heap.h>
-
-#include <lib/helpers.h>
 
 // @todo: rewrite this, currently it doesn't support directories at all, and just isn't a good way to do this...
 // but it will work for now
@@ -179,12 +178,12 @@ static vfs_result_t device_poll(vfs_node_t* node, io_poll_state_t* out_state) {
     return VFS_RESULT_OK;
 }
 
-static wait_obj_t* device_get_poll_wait_obj(vfs_node_t* node, bool write) {
+static poll_head_t* device_get_poll_head(vfs_node_t* node, bool write) {
     devfs_node_priv_t* priv = (devfs_node_priv_t*) node->private_data;
-    if(priv->entry->ops == nullptr || priv->entry->ops->get_poll_wait_obj == nullptr) {
+    if(priv->entry->ops == nullptr || priv->entry->ops->get_poll_head == nullptr) {
         return nullptr;
     }
-    return priv->entry->ops->get_poll_wait_obj(priv->entry->ctx, write);
+    return priv->entry->ops->get_poll_head(priv->entry->ctx, write);
 }
 
 static void device_release(vfs_node_t* node) {
@@ -199,7 +198,7 @@ static vfs_node_ops_t g_device_ops = {
     .perform_io = device_perform_io,
     .get_attributes = device_get_attributes,
     .poll = device_poll,
-    .get_poll_wait_obj = device_get_poll_wait_obj,
+    .get_poll_head = device_get_poll_head,
     .release = device_release,
 };
 

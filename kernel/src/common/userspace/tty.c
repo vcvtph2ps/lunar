@@ -55,7 +55,7 @@ tty_t* tty_create() {
     tty_t* tty = heap_alloc(sizeof(tty_t));
     tty->lock = LOCK_INIT;
     tty->wait_obj = WAIT_OBJ_INIT_SYNCHRONIZATION();
-    tty->poll_wait = WAIT_OBJ_INIT_NOTIFICATION();
+    poll_head_init(&tty->poll_head);
     tty->head = 0;
     tty->tail = 0;
     tty->commit = 0;
@@ -101,7 +101,8 @@ tty_t* tty_create() {
 
 void tty_free(tty_t* tty) {
     assert(tty->wait_obj.wait_blocks.count == 0 && "tty freed with waiting threads");
-    assert(tty->poll_wait.wait_blocks.count == 0 && "tty freed with poll waiters");
+    assert(tty->poll_head.wait.wait_blocks.count == 0 && "tty freed with poll waiters");
+    assert(tty->poll_head.entries.count == 0 && "tty freed with poll registrations");
     heap_free(tty, sizeof(tty_t));
 }
 
@@ -389,7 +390,7 @@ static bool tty_put_canonical(tty_t* tty, uint8_t c) {
 
     if(wake) {
         wait_obj_signal(&tty->wait_obj, 1);
-        wait_obj_signal(&tty->poll_wait, 1);
+        poll_head_notify(&tty->poll_head);
     }
     return true;
 }
@@ -409,7 +410,7 @@ bool tty_put(tty_t* tty, uint8_t c) {
         tty->commit = tty->head;
         tty->eof = false;
         tty_echo_char(tty, c);
-        wait_obj_signal(&tty->poll_wait, 1);
+        poll_head_notify(&tty->poll_head);
     }
     lock_release(&tty->lock);
 
@@ -680,14 +681,14 @@ vfs_result_t tty_poll(void* ctx, io_poll_state_t* out_state) {
     return VFS_RESULT_OK;
 }
 
-wait_obj_t* tty_get_poll_wait_obj(void* ctx, bool write) {
+poll_head_t* tty_get_poll_head(void* ctx, bool write) {
     tty_t* tty = (tty_t*) ctx;
-    return write ? nullptr : &tty->poll_wait;
+    return write ? nullptr : &tty->poll_head;
 }
 
 const devfs_device_ops_t g_tty_devfs_ops = {
     .perform_io = tty_perform_io,
     .get_attributes = nullptr,
     .poll = tty_poll,
-    .get_poll_wait_obj = tty_get_poll_wait_obj,
+    .get_poll_head = tty_get_poll_head,
 };

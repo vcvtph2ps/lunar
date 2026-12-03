@@ -16,13 +16,26 @@
 
 #define KQUEUE_CHANGE_FLAGS (UAPI_EV_ADD | UAPI_EV_DELETE | UAPI_EV_ENABLE | UAPI_EV_DISABLE | UAPI_EV_ONESHOT | UAPI_EV_CLEAR | UAPI_EV_RECEIPT)
 
+/// @brief Maximum kqueue watching kqueue nesting before we bail out
+#define KQUEUE_MAX_DEPTH 64
+
+/// @brief A registration of interest in a source
 typedef struct kqueue_event {
+    /// @brief Node in the owning queue's registration list
     list_node_t queue_node;
+    /// @brief Node in the owning queue's ready list, valid while @c active
+    list_node_t active_node;
+    /// @brief Node in the watched file's kq_knotes list, used when it is freed
     list_node_t file_node;
+
+    /// @brief Registration on the watched source's readiness channel
+    poll_head_entry_t source_entry;
 
     kqueue_t* queue;
     /// @note borrowed, the file notifies kqueue before being freed
     fd_store_file_t* file;
+    /// @brief The source's readiness channel, or nullptr if it has none
+    poll_head_t* source;
 
     uint64_t ident;
     int16_t filter;
@@ -32,8 +45,8 @@ typedef struct kqueue_event {
     bool enabled;
     bool oneshot;
     bool clear;
-    /// @brief Set after an EV_CLEAR event was delivered, until it's signaled again
-    bool clear_waiting;
+    /// @brief True while queued in @c queue->active, i.e. signalled since last checked
+    bool active;
 } kqueue_event_t;
 
 typedef struct {
@@ -42,49 +55,72 @@ typedef struct {
     fd_store_file_t* file;
 } kqueue_delivery_t;
 
+/// @brief A knote pulled off a queue's ready list, with its fields copied out
 typedef struct {
     kqueue_event_t* knote;
-    // @note a reference is held for the snapshot's lifetime
+    /// @note a reference is held while this entry is being processed
     fd_store_file_t* file;
     uint64_t ident;
     int16_t filter;
     uint32_t fflags;
     uint64_t udata;
     bool enabled;
-    bool clear_waiting;
-    wait_obj_t* wait_obj;
-} kqueue_snapshot_t;
+} kqueue_ready_t;
 
 typedef struct {
     uapi_kevent_t* events;
     kqueue_delivery_t* delivered;
     size_t capacity;
     size_t count;
-
-    wait_obj_t** wait_objs;
-    size_t wait_capacity;
-    size_t wait_count;
 } kqueue_scan_t;
 
-/// @note Must be called with queue->lock held
-static bool kqueue_knote_present_lockless(kqueue_t* queue, kqueue_event_t* knote) {
-    assert_spinlock_held(&queue->lock);
+static void kqueue_knote_activate(kqueue_event_t* knote);
 
-    LIST_FOR_EACH(&queue->events, node) {
-        if(CONTAINER_OF(node, kqueue_event_t, queue_node) == knote) {
+/// @note Must be called with file->kq_lock held
+static bool kqueue_knote_watched_lockless(fd_store_file_t* file, kqueue_event_t* knote) {
+    assert_spinlock_held(&file->kq_lock);
+
+    LIST_FOR_EACH(&file->kq_knotes, node) {
+        if(node == &knote->file_node) {
             return true;
         }
     }
     return false;
 }
 
-/// @note Must be called with knote->file->kq_lock and knote->queue->lock held
-static void kqueue_destroy_event_lockless(kqueue_event_t* knote) {
+/// @brief Unlinks a knote from its source, queue and file
+/// @note Must be called with @c knote->file->kq_lock held, which pins the knote
+static void kqueue_unlink_event(kqueue_event_t* knote) {
     assert_spinlock_held(&knote->file->kq_lock);
-    assert_spinlock_held(&knote->queue->lock);
+    if(knote->source != nullptr) {
+        spinlock_lock(&knote->source->lock);
+        list_node_delete(&knote->source->entries, &knote->source_entry.node);
+        spinlock_unlock(&knote->source->lock);
+    }
 
-    list_node_delete(&knote->queue->events, &knote->queue_node);
+    kqueue_t* queue = knote->queue;
+    spinlock_lock(&queue->lock);
+    if(knote->active) {
+        knote->active = false;
+        list_node_delete(&queue->active, &knote->active_node);
+    }
+    list_node_delete(&queue->events, &knote->queue_node);
+    spinlock_unlock(&queue->lock);
+
     list_node_delete(&knote->file->kq_knotes, &knote->file_node);
+}
+
+/// @brief Unlinks and frees a knote, if it is still registered
+/// @note The caller must hold a reference to @p file (which must be @c knote->file)
+static void kqueue_destroy_event(kqueue_event_t* knote, fd_store_file_t* file) {
+    spinlock_lock(&file->kq_lock);
+    if(!kqueue_knote_watched_lockless(file, knote)) {
+        spinlock_unlock(&file->kq_lock);
+        return;
+    }
+
+    kqueue_unlink_event(knote);
+    spinlock_unlock(&file->kq_lock);
     heap_free(knote, sizeof(kqueue_event_t));
 }
 
@@ -101,8 +137,144 @@ static kqueue_event_t* kqueue_find_event_lockless(kqueue_t* queue, uint64_t iden
     return nullptr;
 }
 
+/// @brief Called when the source a knote watches changes state
+/// @note The filter is deliberately not evaluated here, this runs with the source's lock held and may run from deferred work.
+/// Instead the knote is marked for reevaluation, which happens in the waiting thread's context.
+static void kqueue_source_notify(poll_head_entry_t* entry) {
+    kqueue_event_t* knote = CONTAINER_OF(entry, kqueue_event_t, source_entry);
+    if(!knote->enabled) {
+        return;
+    }
+    kqueue_knote_activate(knote);
+}
+
+/// @brief Queues @p knote as ready and propagates the change up the nesting chain
+static void kqueue_knote_activate(kqueue_event_t* knote) {
+    kqueue_t* queue = knote->queue;
+
+    bool activated = false;
+    spinlock_lock(&queue->lock);
+    if(!knote->active) {
+        knote->active = true;
+        list_push_back(&queue->active, &knote->active_node);
+        activated = true;
+    }
+    spinlock_unlock(&queue->lock);
+
+    if(activated) {
+        poll_head_notify(&queue->poll_head);
+    }
+}
+
+static bool kqueue_any_ready(kqueue_t* queue, int depth);
+
+/// @brief Whether the state of @p file currently satisfies @p filter
+/// @note Sleeps on the backend's lock
+static bool kqueue_file_ready(fd_store_file_t* file, int16_t filter, io_poll_state_t* out_state, int depth) {
+    if(depth <= 0) {
+        return true;
+    }
+
+    io_poll_state_t state;
+    if(file->type == FD_STORE_FILE_TYPE_KQUEUE) {
+        if(!kqueue_any_ready((kqueue_t*) file->data, depth - 1)) {
+            return false;
+        }
+        state.readable = true;
+        state.writable = false;
+        state.eof = false;
+        state.read_available = 1;
+        state.write_available = 0;
+    } else if(fd_store_file_poll(file, &state) != VFS_RESULT_OK) {
+        return false;
+    }
+
+    bool writable = filter == UAPI_EVFILT_WRITE;
+    bool ready = writable ? state.writable && file->access.write : state.readable && file->access.read;
+
+    if(out_state != nullptr) {
+        *out_state = state;
+    }
+    return ready;
+}
+
+/// @brief Queues @p knote as ready if it is enabled and not already queued
+/// @note Only a hint that the source changed, the filter is re-checked when the queue is drained
+static void kqueue_knote_mark_ready_locked(kqueue_event_t* knote, bool* out_activated) {
+    if(!knote->enabled || knote->active) {
+        return;
+    }
+    knote->active = true;
+    list_push_back(&knote->queue->active, &knote->active_node);
+    if(out_activated != nullptr) {
+        *out_activated = true;
+    }
+}
+
+/// @brief Drops @p knote off the ready list if it is queued
+static void kqueue_knote_mark_idle_locked(kqueue_event_t* knote) {
+    if(knote->active) {
+        knote->active = false;
+        list_node_delete(&knote->queue->active, &knote->active_node);
+    }
+}
+
+
+/// @brief Returns true if @p target is reachable from @p start by following registrations that watch other kqueues
+static bool kqueue_reaches(kqueue_t* start, kqueue_t* target, fd_store_t* store, int depth) {
+    if(start == target) {
+        return true;
+    }
+    if(depth <= 0) {
+        return true;
+    }
+
+    spinlock_lock(&start->lock);
+    size_t capacity = start->events.count;
+    spinlock_unlock(&start->lock);
+
+    if(capacity == 0) {
+        return false;
+    }
+
+    uint64_t* idents = heap_alloc(capacity * sizeof(uint64_t));
+    if(idents == nullptr) {
+        return true;
+    }
+
+    spinlock_lock(&start->lock);
+    size_t total = start->events.count;
+    size_t count = 0;
+    LIST_FOR_EACH(&start->events, node) {
+        if(count == capacity) {
+            break;
+        }
+        kqueue_event_t* knote = CONTAINER_OF(node, kqueue_event_t, queue_node);
+        idents[count++] = knote->ident;
+    }
+    spinlock_unlock(&start->lock);
+
+    if(total > capacity) {
+        heap_free(idents, capacity * sizeof(uint64_t));
+        return true;
+    }
+
+    bool reached = false;
+    for(size_t i = 0; i < count && !reached; i++) {
+        fd_store_file_t* file = fd_store_get_fd(store, (uint32_t) idents[i], nullptr);
+        if(file != nullptr) {
+            if(file->type == FD_STORE_FILE_TYPE_KQUEUE) {
+                reached = kqueue_reaches((kqueue_t*) file->data, target, store, depth - 1);
+            }
+            fd_store_file_put(file);
+        }
+    }
+
+    heap_free(idents, capacity * sizeof(uint64_t));
+    return reached;
+}
+
 /// @brief Applies a single changelist entry
-/// @return Zero on success, or a negative syscall error code
 static int64_t kqueue_change(kqueue_t* queue, fd_store_t* store, const uapi_kevent_t* change) {
     if((change->flags & ~(uint16_t) KQUEUE_CHANGE_FLAGS) != 0 || ((change->flags & UAPI_EV_ADD) != 0 && (change->flags & UAPI_EV_DELETE) != 0)) {
         return -SYSCALL_ERROR_INVAL;
@@ -123,31 +295,51 @@ static int64_t kqueue_change(kqueue_t* queue, fd_store_t* store, const uapi_keve
 
     int64_t result = 0;
     bool writable = change->filter == UAPI_EVFILT_WRITE;
-    if(file->type == FD_STORE_FILE_TYPE_KQUEUE || (writable ? !file->access.write : !file->access.read)) {
+    if(writable ? !file->access.write : !file->access.read) {
         result = -SYSCALL_ERROR_BADF;
         goto done;
     }
 
-    spinlock_lock(&file->kq_lock);
-    spinlock_lock(&queue->lock);
+    /// Watching another kqueue is allowed but the graph must stay acyclic or activation would recurse
+    if((change->flags & UAPI_EV_ADD) != 0 && file->type == FD_STORE_FILE_TYPE_KQUEUE && kqueue_reaches((kqueue_t*) file->data, queue, store, KQUEUE_MAX_DEPTH)) {
+        result = -SYSCALL_ERROR_INVAL;
+        goto done;
+    }
 
     if((change->flags & UAPI_EV_DELETE) != 0) {
+        spinlock_lock(&file->kq_lock);
+        spinlock_lock(&queue->lock);
         kqueue_event_t* knote = kqueue_find_event_lockless(queue, change->ident, change->filter);
+        spinlock_unlock(&queue->lock);
+
         if(knote == nullptr) {
+            spinlock_unlock(&file->kq_lock);
             result = -SYSCALL_ERROR_NOENT;
-        } else {
-            kqueue_destroy_event_lockless(knote);
+            goto done;
         }
-        goto unlock;
+
+        /// The knote cannot be freed while file->kq_lock is held
+        kqueue_unlink_event(knote);
+        spinlock_unlock(&file->kq_lock);
+        heap_free(knote, sizeof(kqueue_event_t));
+        goto done;
     }
 
     if((change->flags & UAPI_EV_ADD) != 0) {
-        kqueue_event_t* knote = kqueue_find_event_lockless(queue, change->ident, change->filter);
+        bool activate = false;
+        kqueue_event_t* knote = nullptr;
+        poll_head_t* source = nullptr;
+
+        spinlock_lock(&file->kq_lock);
+        spinlock_lock(&queue->lock);
+        knote = kqueue_find_event_lockless(queue, change->ident, change->filter);
         if(knote == nullptr) {
             knote = heap_alloc(sizeof(kqueue_event_t));
             if(knote == nullptr) {
+                spinlock_unlock(&queue->lock);
+                spinlock_unlock(&file->kq_lock);
                 result = -SYSCALL_ERROR_NOMEM;
-                goto unlock;
+                goto done;
             }
 
             memory_zero(knote, sizeof(kqueue_event_t));
@@ -155,6 +347,9 @@ static int64_t kqueue_change(kqueue_t* queue, fd_store_t* store, const uapi_keve
             knote->file = file;
             knote->ident = change->ident;
             knote->filter = change->filter;
+            knote->source = fd_store_file_get_poll_head(file, writable);
+            knote->source_entry.notify = kqueue_source_notify;
+            source = knote->source;
 
             list_push_back(&queue->events, &knote->queue_node);
             list_push_back(&file->kq_knotes, &knote->file_node);
@@ -164,13 +359,34 @@ static int64_t kqueue_change(kqueue_t* queue, fd_store_t* store, const uapi_keve
         knote->udata = change->udata;
         knote->oneshot = (change->flags & UAPI_EV_ONESHOT) != 0;
         knote->clear = (change->flags & UAPI_EV_CLEAR) != 0;
-        knote->clear_waiting = false;
         knote->enabled = (change->flags & UAPI_EV_DISABLE) == 0;
-        goto unlock;
+
+        /// Mark it ready and let the drain reevaluate the filter in process context, the filter may sleep so it cannot run under these locks
+        if(knote->enabled) {
+            kqueue_knote_mark_ready_locked(knote, &activate);
+        } else {
+            kqueue_knote_mark_idle_locked(knote);
+        }
+        spinlock_unlock(&queue->lock);
+
+        if(source != nullptr) {
+            poll_head_register(source, &knote->source_entry);
+        }
+        spinlock_unlock(&file->kq_lock);
+
+        if(activate) {
+            poll_head_notify(&queue->poll_head);
+        }
+        goto done;
     }
 
     {
-        kqueue_event_t* knote = kqueue_find_event_lockless(queue, change->ident, change->filter);
+        bool activate = false;
+        kqueue_event_t* knote = nullptr;
+
+        spinlock_lock(&file->kq_lock);
+        spinlock_lock(&queue->lock);
+        knote = kqueue_find_event_lockless(queue, change->ident, change->filter);
         if(knote == nullptr) {
             result = -SYSCALL_ERROR_NOENT;
         } else {
@@ -180,12 +396,21 @@ static int64_t kqueue_change(kqueue_t* queue, fd_store_t* store, const uapi_keve
             if((change->flags & UAPI_EV_DISABLE) != 0) {
                 knote->enabled = false;
             }
+
+            if(knote->enabled) {
+                kqueue_knote_mark_ready_locked(knote, &activate);
+            } else {
+                kqueue_knote_mark_idle_locked(knote);
+            }
+        }
+        spinlock_unlock(&queue->lock);
+        spinlock_unlock(&file->kq_lock);
+
+        if(activate) {
+            poll_head_notify(&queue->poll_head);
         }
     }
 
-unlock:
-    spinlock_unlock(&queue->lock);
-    spinlock_unlock(&file->kq_lock);
 done:
     fd_store_file_put(file);
     return result;
@@ -214,123 +439,84 @@ static void kqueue_release_delivered(kqueue_scan_t* scan) {
     }
 }
 
-/// @brief Copies the current registration list into ref counted snapshots
-static void kqueue_snapshot(kqueue_t* queue, kqueue_snapshot_t* snapshots, size_t capacity, size_t* out_count) {
-    spinlock_lock(&queue->lock);
-    size_t count = queue->events.count;
-    if(count > capacity) {
-        count = capacity;
-    }
+/// @brief Moves up to @p capacity ready knotes off @p queue into @p ready
+static size_t kqueue_collect_ready(kqueue_t* queue, kqueue_ready_t* ready, size_t capacity) {
+    size_t count = 0;
 
-    size_t index = 0;
-    LIST_FOR_EACH(&queue->events, node) {
-        if(index == count) {
+    spinlock_lock(&queue->lock);
+    while(count < capacity) {
+        list_node_t* node = list_pop_front(&queue->active);
+        if(node == nullptr) {
             break;
         }
 
-        kqueue_event_t* knote = CONTAINER_OF(node, kqueue_event_t, queue_node);
-        kqueue_snapshot_t* snapshot = &snapshots[index++];
-        snapshot->knote = knote;
-        snapshot->file = fd_store_file_get(knote->file);
-        snapshot->ident = knote->ident;
-        snapshot->filter = knote->filter;
-        snapshot->fflags = knote->fflags;
-        snapshot->udata = knote->udata;
-        snapshot->enabled = knote->enabled;
-        snapshot->clear_waiting = knote->clear_waiting;
-        snapshot->wait_obj = nullptr;
+        kqueue_event_t* knote = CONTAINER_OF(node, kqueue_event_t, active_node);
+        knote->active = false;
+
+        ready[count].knote = knote;
+        ready[count].file = fd_store_file_get(knote->file);
+        ready[count].ident = knote->ident;
+        ready[count].filter = knote->filter;
+        ready[count].fflags = knote->fflags;
+        ready[count].udata = knote->udata;
+        ready[count].enabled = knote->enabled;
+        count++;
     }
     spinlock_unlock(&queue->lock);
 
-    *out_count = index;
+    return count;
 }
 
-static void kqueue_scan(kqueue_t* queue, fd_store_t* store, kqueue_scan_t* scan, kqueue_snapshot_t* snapshots, size_t capacity) {
+/// @brief Reevaluates the ready knotes and builds the event array
+static void kqueue_scan(kqueue_t* queue, fd_store_t* store, kqueue_scan_t* scan, kqueue_ready_t* ready, size_t capacity) {
     kqueue_release_delivered(scan);
-
-    size_t snapshot_count = 0;
-    kqueue_snapshot(queue, snapshots, capacity, &snapshot_count);
-
     scan->count = 0;
-    scan->wait_count = 0;
 
-    for(size_t i = 0; i < snapshot_count; i++) {
-        kqueue_snapshot_t* snapshot = &snapshots[i];
-        kqueue_event_t* knote = snapshot->knote;
-        fd_store_file_t* file = snapshot->file;
+    size_t count = kqueue_collect_ready(queue, ready, capacity);
+
+    for(size_t i = 0; i < count; i++) {
+        kqueue_ready_t* entry = &ready[i];
+        fd_store_file_t* file = entry->file;
 
         /// A descriptor may have been closed and its number reused
-        fd_store_file_t* current = fd_store_get_fd(store, (uint32_t) snapshot->ident, nullptr);
+        fd_store_file_t* current = fd_store_get_fd(store, (uint32_t) entry->ident, nullptr);
         if(current != file) {
             if(current != nullptr) {
                 fd_store_file_put(current);
             }
-            spinlock_lock(&file->kq_lock);
-            spinlock_lock(&queue->lock);
-            if(kqueue_knote_present_lockless(queue, knote) && knote->file == file) {
-                kqueue_destroy_event_lockless(knote);
-            }
-            spinlock_unlock(&queue->lock);
-            spinlock_unlock(&file->kq_lock);
+            kqueue_destroy_event(entry->knote, file);
             fd_store_file_put(file);
             continue;
         }
         fd_store_file_put(current);
 
-        if(!snapshot->enabled) {
+        if(!entry->enabled) {
             fd_store_file_put(file);
             continue;
         }
 
         io_poll_state_t state;
-        if(fd_store_file_poll(file, &state) != VFS_RESULT_OK) {
+        if(!kqueue_file_ready(file, entry->filter, &state, KQUEUE_MAX_DEPTH)) {
             fd_store_file_put(file);
             continue;
         }
 
-        bool writable = snapshot->filter == UAPI_EVFILT_WRITE;
-        wait_obj_t* wait_obj = fd_store_file_get_poll_wait_obj(file, writable);
-        snapshot->wait_obj = wait_obj;
+        bool writable = entry->filter == UAPI_EVFILT_WRITE;
+        uapi_kevent_t* out = &scan->events[scan->count];
+        out->ident = entry->ident;
+        out->filter = entry->filter;
+        out->flags = state.eof ? UAPI_EV_EOF : 0;
+        out->fflags = entry->fflags;
+        out->data = writable ? (int64_t) state.write_available : (int64_t) state.read_available;
+        out->udata = entry->udata;
+        scan->delivered[scan->count] = (kqueue_delivery_t) { .knote = entry->knote, .file = file };
+        scan->count++;
 
-        bool ready = writable ? state.writable && file->access.write : state.readable && file->access.read;
-        uint64_t data = writable ? state.write_available : state.read_available;
-
-        /// EV_CLEAR only reports an event after a fresh notification
-        if(snapshot->clear_waiting && (wait_obj == nullptr || !wait_obj_is_signaled(wait_obj))) {
-            ready = false;
-        }
-
-        bool keep_file = false;
-        if(ready && scan->count < scan->capacity) {
-            uapi_kevent_t* out = &scan->events[scan->count];
-            out->ident = snapshot->ident;
-            out->filter = snapshot->filter;
-            out->flags = state.eof ? UAPI_EV_EOF : 0;
-            out->fflags = snapshot->fflags;
-            out->data = data;
-            out->udata = snapshot->udata;
-            scan->delivered[scan->count] = (kqueue_delivery_t) { .knote = knote, .file = file };
-            scan->count++;
-            keep_file = true;
-        } else if(!ready && wait_obj != nullptr) {
-            bool present = false;
-            for(size_t j = 0; j < scan->wait_count; j++) {
-                if(scan->wait_objs[j] == wait_obj) {
-                    present = true;
-                    break;
-                }
-            }
-            if(!present && scan->wait_count < scan->wait_capacity) {
-                scan->wait_objs[scan->wait_count++] = wait_obj;
-            }
-        }
-
-        if(!keep_file) {
-            fd_store_file_put(file);
-        }
+        /// The reference is now owned by the delivery
     }
 }
 
+/// @brief Applies EV_ONESHOT/EV_CLEAR
 static void kqueue_apply_delivery(kqueue_t* queue, kqueue_scan_t* scan) {
     for(size_t i = 0; i < scan->count; i++) {
         kqueue_event_t* knote = scan->delivered[i].knote;
@@ -339,21 +525,43 @@ static void kqueue_apply_delivery(kqueue_t* queue, kqueue_scan_t* scan) {
         }
 
         fd_store_file_t* file = scan->delivered[i].file;
+
+        bool destroy = false;
+        bool reactivate = false;
+
+        /// file->kq_lock pins the knote, so it stays valid for this iteration
         spinlock_lock(&file->kq_lock);
-        spinlock_lock(&queue->lock);
-        if(kqueue_knote_present_lockless(queue, knote)) {
+        if(kqueue_knote_watched_lockless(file, knote)) {
             if(knote->oneshot) {
-                kqueue_destroy_event_lockless(knote);
+                kqueue_unlink_event(knote);
+                destroy = true;
             } else if(knote->clear) {
-                knote->clear_waiting = true;
-                wait_obj_t* wait_obj = fd_store_file_get_poll_wait_obj(knote->file, knote->filter == UAPI_EVFILT_WRITE);
-                if(wait_obj != nullptr) {
-                    wait_obj_reset(wait_obj);
+                /// EV_CLEAR: only report again after a fresh notification
+                spinlock_lock(&queue->lock);
+                if(knote->active) {
+                    knote->active = false;
+                    list_node_delete(&queue->active, &knote->active_node);
                 }
+                spinlock_unlock(&queue->lock);
+            } else {
+                /// Level: stay ready for the next wait until the state goes away
+                spinlock_lock(&queue->lock);
+                if(!knote->active) {
+                    knote->active = true;
+                    list_push_back(&queue->active, &knote->active_node);
+                }
+                spinlock_unlock(&queue->lock);
+                reactivate = true;
             }
         }
-        spinlock_unlock(&queue->lock);
         spinlock_unlock(&file->kq_lock);
+
+        if(destroy) {
+            heap_free(knote, sizeof(kqueue_event_t));
+        }
+        if(reactivate) {
+            poll_head_notify(&queue->poll_head);
+        }
     }
 }
 
@@ -365,23 +573,23 @@ kqueue_t* kqueue_create() {
 
     queue->lock = SPINLOCK_INIT;
     queue->events = LIST_INIT;
+    queue->active = LIST_INIT;
+    poll_head_init(&queue->poll_head);
     return queue;
 }
 
 void kqueue_file_closing(fd_store_file_t* file) {
     while(true) {
         spinlock_lock(&file->kq_lock);
-        list_node_t* node = list_pop(&file->kq_knotes);
+        list_node_t* node = file->kq_knotes.head;
         if(node == nullptr) {
             spinlock_unlock(&file->kq_lock);
             break;
         }
 
         kqueue_event_t* knote = CONTAINER_OF(node, kqueue_event_t, file_node);
-        kqueue_t* queue = knote->queue;
-        spinlock_lock(&queue->lock);
-        list_node_delete(&queue->events, &knote->queue_node);
-        spinlock_unlock(&queue->lock);
+
+        kqueue_unlink_event(knote);
         spinlock_unlock(&file->kq_lock);
         heap_free(knote, sizeof(kqueue_event_t));
     }
@@ -392,11 +600,8 @@ static void kqueue_release(fd_store_file_t* file) {
 
     while(true) {
         spinlock_lock(&queue->lock);
-        kqueue_event_t* knote = nullptr;
-        LIST_FOR_EACH(&queue->events, node) {
-            knote = CONTAINER_OF(node, kqueue_event_t, queue_node);
-            break;
-        }
+        list_node_t* node = queue->events.head;
+        kqueue_event_t* knote = node != nullptr ? CONTAINER_OF(node, kqueue_event_t, queue_node) : nullptr;
         fd_store_file_t* watched = knote != nullptr ? fd_store_file_get(knote->file) : nullptr;
         spinlock_unlock(&queue->lock);
 
@@ -404,27 +609,91 @@ static void kqueue_release(fd_store_file_t* file) {
             break;
         }
 
-        spinlock_lock(&watched->kq_lock);
-        spinlock_lock(&queue->lock);
-        if(kqueue_knote_present_lockless(queue, knote)) {
-            kqueue_destroy_event_lockless(knote);
-        }
-        spinlock_unlock(&queue->lock);
-        spinlock_unlock(&watched->kq_lock);
+        kqueue_destroy_event(knote, watched);
         fd_store_file_put(watched);
     }
 
     heap_free(queue, sizeof(kqueue_t));
 }
 
+/// @brief A copy of a knote's readiness relevant fields
+typedef struct {
+    fd_store_file_t* file;
+    int16_t filter;
+    bool enabled;
+    bool clear;
+    bool active;
+} kqueue_ready_snapshot_t;
+
+/// @brief Whether any enabled registration on @p queue is currently ready
+static bool kqueue_any_ready(kqueue_t* queue, int depth) {
+    if(depth <= 0) {
+        return true;
+    }
+
+    spinlock_lock(&queue->lock);
+    size_t capacity = queue->events.count;
+    if(capacity == 0) {
+        spinlock_unlock(&queue->lock);
+        return false;
+    }
+
+    kqueue_ready_snapshot_t* snapshots = heap_alloc(capacity * sizeof(kqueue_ready_snapshot_t));
+    if(snapshots == nullptr) {
+        spinlock_unlock(&queue->lock);
+        return true;
+    }
+
+    size_t count = 0;
+    LIST_FOR_EACH(&queue->events, node) {
+        if(count == capacity) {
+            break;
+        }
+        kqueue_event_t* knote = CONTAINER_OF(node, kqueue_event_t, queue_node);
+        snapshots[count].file = fd_store_file_get(knote->file);
+        snapshots[count].filter = knote->filter;
+        snapshots[count].enabled = knote->enabled;
+        snapshots[count].clear = knote->clear;
+        snapshots[count].active = knote->active;
+        count++;
+    }
+    spinlock_unlock(&queue->lock);
+
+    bool ready = false;
+    for(size_t i = 0; i < count; i++) {
+        kqueue_ready_snapshot_t* snapshot = &snapshots[i];
+        if(!ready && snapshot->enabled && (!snapshot->clear || snapshot->active) && kqueue_file_ready(snapshot->file, snapshot->filter, nullptr, depth)) {
+            ready = true;
+        }
+        fd_store_file_put(snapshot->file);
+    }
+
+    heap_free(snapshots, capacity * sizeof(kqueue_ready_snapshot_t));
+    return ready;
+}
+
+/// @brief Reports the kqueue as readable while any watched descriptor is ready
 static vfs_result_t kqueue_poll(fd_store_file_t* file, io_poll_state_t* out_state) {
-    (void) file;
-    (void) out_state;
-    return VFS_RESULT_ERR_UNSUPPORTED;
+    kqueue_t* queue = file->data;
+    bool ready = kqueue_any_ready(queue, KQUEUE_MAX_DEPTH);
+
+    out_state->readable = ready;
+    out_state->writable = false;
+    out_state->eof = false;
+    out_state->read_available = ready ? 1 : 0;
+    out_state->write_available = 0;
+    return VFS_RESULT_OK;
+}
+
+static poll_head_t* kqueue_get_poll_head(fd_store_file_t* file, bool write) {
+    (void) write;
+    kqueue_t* queue = file->data;
+    return &queue->poll_head;
 }
 
 const fd_store_file_ops_t g_kqueue_file_ops = {
     .poll = kqueue_poll,
+    .get_poll_head = kqueue_get_poll_head,
     .release = kqueue_release,
 };
 
@@ -435,9 +704,7 @@ syscall_ret_t kqueue_kevent(kqueue_t* queue, fd_store_t* store, const uapi_keven
 
     uapi_kevent_t* out_events = nullptr;
     kqueue_delivery_t* delivered = nullptr;
-    kqueue_snapshot_t* snapshots = nullptr;
-    wait_obj_t** wait_objs = nullptr;
-    size_t max_snapshots = 0;
+    kqueue_ready_t* ready = nullptr;
     int64_t result = 0;
 
     kqueue_scan_t scan = {
@@ -445,15 +712,13 @@ syscall_ret_t kqueue_kevent(kqueue_t* queue, fd_store_t* store, const uapi_keven
         .delivered = nullptr,
         .capacity = event_count,
         .count = 0,
-        .wait_objs = nullptr,
-        .wait_capacity = 0,
-        .wait_count = 0,
     };
 
     if(event_count != 0) {
         out_events = heap_alloc(event_count * sizeof(uapi_kevent_t));
         delivered = heap_alloc(event_count * sizeof(kqueue_delivery_t));
-        if(out_events == nullptr || delivered == nullptr) {
+        ready = heap_alloc(event_count * sizeof(kqueue_ready_t));
+        if(out_events == nullptr || delivered == nullptr || ready == nullptr) {
             result = -SYSCALL_ERROR_NOMEM;
             goto cleanup;
         }
@@ -477,30 +742,6 @@ syscall_ret_t kqueue_kevent(kqueue_t* queue, fd_store_t* store, const uapi_keven
         goto deliver;
     }
 
-    /// Changes may have added or deleted registrations, so count them afterwards
-    spinlock_lock(&queue->lock);
-    max_snapshots = queue->events.count;
-    spinlock_unlock(&queue->lock);
-
-    /// Every registration can contribute a notification object
-    scan.wait_capacity = max_snapshots;
-    if(scan.wait_capacity != 0) {
-        wait_objs = heap_alloc(scan.wait_capacity * sizeof(wait_obj_t*));
-        if(wait_objs == nullptr) {
-            result = -SYSCALL_ERROR_NOMEM;
-            goto cleanup;
-        }
-    }
-    scan.wait_objs = wait_objs;
-
-    if(max_snapshots != 0) {
-        snapshots = heap_alloc(max_snapshots * sizeof(kqueue_snapshot_t));
-        if(snapshots == nullptr) {
-            result = -SYSCALL_ERROR_NOMEM;
-            goto cleanup;
-        }
-    }
-
     uint64_t deadline_ms = UINT64_MAX;
     if(timeout_ms != UINT64_MAX) {
         uint64_t now_ms = time_monotonic_ns() / 1000000;
@@ -509,7 +750,7 @@ syscall_ret_t kqueue_kevent(kqueue_t* queue, fd_store_t* store, const uapi_keven
 
     bool interrupted = false;
     while(true) {
-        kqueue_scan(queue, store, &scan, snapshots, max_snapshots);
+        kqueue_scan(queue, store, &scan, ready, event_count);
         if(scan.count != 0) {
             break;
         }
@@ -517,7 +758,7 @@ syscall_ret_t kqueue_kevent(kqueue_t* queue, fd_store_t* store, const uapi_keven
             result = -SYSCALL_ERROR_INTR;
             goto cleanup;
         }
-        if(timeout_ms == 0 || scan.wait_count == 0) {
+        if(timeout_ms == 0) {
             break;
         }
 
@@ -530,18 +771,17 @@ syscall_ret_t kqueue_kevent(kqueue_t* queue, fd_store_t* store, const uapi_keven
             remaining_ms = deadline_ms - now_ms;
         }
 
-        /// Clear notifications before sleeping
-        for(size_t i = 0; i < scan.wait_count; i++) {
-            wait_obj_reset(scan.wait_objs[i]);
-        }
+        /// Clear the wakeup before sleeping so we cannot miss an activation
+        wait_obj_reset(&queue->poll_head.wait);
 
-        /// A readiness change may have arrived while the objects were being reset
-        kqueue_scan(queue, store, &scan, snapshots, max_snapshots);
-        if(scan.count != 0 || scan.wait_count == 0) {
+        /// A readiness change may have arrived while it was being cleared
+        kqueue_scan(queue, store, &scan, ready, event_count);
+        if(scan.count != 0) {
             break;
         }
 
-        sched_wait_multiple_interruptible(scan.wait_objs, scan.wait_count, WAIT_OBJ_WAIT_ANY, remaining_ms);
+        wait_obj_t* wait_obj = &queue->poll_head.wait;
+        sched_wait_multiple_interruptible(&wait_obj, 1, WAIT_OBJ_WAIT_ANY, remaining_ms);
         interrupted = sched_thread_interrupted();
     }
 
@@ -556,11 +796,8 @@ deliver:
 
 cleanup:
     kqueue_release_delivered(&scan);
-    if(snapshots != nullptr) {
-        heap_free(snapshots, max_snapshots * sizeof(kqueue_snapshot_t));
-    }
-    if(wait_objs != nullptr) {
-        heap_free(wait_objs, scan.wait_capacity * sizeof(wait_obj_t*));
+    if(ready != nullptr) {
+        heap_free(ready, event_count * sizeof(kqueue_ready_t));
     }
     if(delivered != nullptr) {
         heap_free(delivered, event_count * sizeof(kqueue_delivery_t));

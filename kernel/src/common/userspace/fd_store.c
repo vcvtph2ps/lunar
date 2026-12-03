@@ -38,8 +38,8 @@ static vfs_result_t fd_store_vfs_poll(fd_store_file_t* file, io_poll_state_t* ou
     return vfs_poll_node(file->node, out_state);
 }
 
-static wait_obj_t* fd_store_vfs_get_poll_wait_obj(fd_store_file_t* file, bool write) {
-    return vfs_get_poll_wait_obj_node(file->node, write);
+static poll_head_t* fd_store_vfs_get_poll_head(fd_store_file_t* file, bool write) {
+    return vfs_get_poll_head_node(file->node, write);
 }
 
 static void fd_store_vfs_release(fd_store_file_t* file) {
@@ -54,7 +54,7 @@ static const fd_store_file_ops_t g_fd_store_vfs_node_ops = {
     .read_dir = fd_store_vfs_read_dir,
     .get_node = fd_store_vfs_get_node,
     .poll = fd_store_vfs_poll,
-    .get_poll_wait_obj = fd_store_vfs_get_poll_wait_obj,
+    .get_poll_head = fd_store_vfs_get_poll_head,
     .release = fd_store_vfs_release,
 };
 
@@ -530,9 +530,9 @@ vfs_result_t fd_store_file_poll(fd_store_file_t* file, io_poll_state_t* out_stat
     return file->ops->poll(file, out_state);
 }
 
-wait_obj_t* fd_store_file_get_poll_wait_obj(fd_store_file_t* file, bool write) {
-    if(file == nullptr || file->ops == nullptr || file->ops->get_poll_wait_obj == nullptr) {
+poll_head_t* fd_store_file_get_poll_head(fd_store_file_t* file, bool write) {
+    if(file == nullptr || file->ops == nullptr || file->ops->get_poll_head == nullptr) {
         return nullptr;
     }
-    return file->ops->get_poll_wait_obj(file, write);
+    return file->ops->get_poll_head(file, write);
 }

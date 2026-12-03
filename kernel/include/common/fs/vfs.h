@@ -1,6 +1,7 @@
 #pragma once
 #include <common/fs/io.h>
 #include <common/sync/lock.h>
+#include <common/sync/poll_head.h>
 #include <common/sync/rwspinlock.h>
 #include <common/sync/spinlock.h>
 #include <common/sync/wait_obj.h>
@@ -156,9 +157,9 @@ struct vfs_node_ops {
     /// @brief Poll vnode without blocking (optional)
     vfs_result_t (*poll)(vfs_node_t* node, io_poll_state_t* out_state);
 
-    /// @brief Returns a notification object signalled on change (optional)
+    /// @brief Returns the readiness channel signalled on changes (optional)
     /// @param write Whether the write side (rather than the read side) is queried
-    wait_obj_t* (*get_poll_wait_obj)(vfs_node_t* node, bool write);
+    poll_head_t* (*get_poll_head)(vfs_node_t* node, bool write);
 
     /// @brief Called when the node's reference count drops to zero
     void (*release)(vfs_node_t* node);
@@ -274,8 +275,8 @@ vfs_result_t vfs_get_attributes_node(vfs_node_t* node, vfs_node_attr_t* out_attr
  */
 vfs_result_t vfs_poll_node(vfs_node_t* node, io_poll_state_t* out_state);
 
-/// @brief Gets the wait object signalled when a node's readiness changes, or nullptr
-wait_obj_t* vfs_get_poll_wait_obj_node(vfs_node_t* node, bool write);
+/// @brief Gets the readiness channel signalled when a node's readiness changes, or nullptr
+poll_head_t* vfs_get_poll_head_node(vfs_node_t* node, bool write);
 
 /**
  * @brief Changes the size of the file backing the given node

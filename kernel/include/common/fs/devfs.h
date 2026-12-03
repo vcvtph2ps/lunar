@@ -18,8 +18,8 @@ typedef struct devfs_device_ops {
     /// @brief Poll device without blocking (optional)
     vfs_result_t (*poll)(void* ctx, io_poll_state_t* out_state);
 
-    /// @brief Returns a notification object signalled on changes (optional)
-    wait_obj_t* (*get_poll_wait_obj)(void* ctx, bool write);
+    /// @brief Returns the readiness channel signalled on changes (optional)
+    poll_head_t* (*get_poll_head)(void* ctx, bool write);
 } devfs_device_ops_t;
 
 /// @brief Describes the kind of device a devfs entry exposes

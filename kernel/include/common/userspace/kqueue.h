@@ -1,5 +1,6 @@
 #pragma once
 
+#include <common/sync/poll_head.h>
 #include <common/sync/spinlock.h>
 #include <common/userspace/fd_store.h>
 #include <lib/list.h>
@@ -8,11 +9,17 @@
 #include <uapi/event.h>
 
 typedef struct kqueue {
-    /// @brief Protects the event list and the knotes belonging to this queue
+    /// @brief Protects @p events and @p active
     spinlock_t lock;
 
-    /// @brief Events registered with this instance
+    /// @brief Knotes registered with this instance
     list_t events;
+
+    /// @brief Knotes signalled since they were last checked
+    list_t active;
+
+    /// @brief This kqueue as a pollable source
+    poll_head_t poll_head;
 } kqueue_t;
 
 extern const fd_store_file_ops_t g_kqueue_file_ops;

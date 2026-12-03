@@ -1,5 +1,6 @@
 #pragma once
 #include <common/fs/vfs.h>
+#include <common/sync/poll_head.h>
 #include <common/sync/spinlock.h>
 #include <common/sync/wait_obj.h>
 #include <common/userspace/syscall.h>
@@ -57,9 +58,9 @@ struct fd_store_file_ops {
     /// @brief Poll fd without blocking (optional)
     vfs_result_t (*poll)(fd_store_file_t* file, io_poll_state_t* out_state);
 
-    /// @brief Returns a notification object signalled on change (optional)
+    /// @brief Returns the readiness channel of the file, or nullptr if it has none
     /// @param write Whether the write side (rather than the read side) is queried
-    wait_obj_t* (*get_poll_wait_obj)(fd_store_file_t* file, bool write);
+    poll_head_t* (*get_poll_head)(fd_store_file_t* file, bool write);
 
     /// @brief Releases backend's private state when the last reference to the file is dropped
     void (*release)(fd_store_file_t* file);
@@ -210,5 +211,5 @@ vfs_node_t* fd_store_file_get_node(fd_store_file_t* file);
 /// @brief Reports whether a file descriptor's file is ready for IO without blocking
 vfs_result_t fd_store_file_poll(fd_store_file_t* file, io_poll_state_t* out_state);
 
-/// @brief Gets the readiness notification object of a file, or nullptr if it has none
-wait_obj_t* fd_store_file_get_poll_wait_obj(fd_store_file_t* file, bool write);
+/// @brief Gets the readiness channel of a file, or nullptr if it has none
+poll_head_t* fd_store_file_get_poll_head(fd_store_file_t* file, bool write);

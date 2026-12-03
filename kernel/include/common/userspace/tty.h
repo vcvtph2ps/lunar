@@ -3,6 +3,7 @@
 #include <common/fs/devfs.h>
 #include <common/fs/io.h>
 #include <common/sync/lock.h>
+#include <common/sync/poll_head.h>
 #include <common/sync/wait_obj.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -38,7 +39,7 @@ typedef struct tty {
     lock_t lock;
     wait_obj_t wait_obj;
     /// @brief Stay signalled after input becomes readable
-    wait_obj_t poll_wait;
+    poll_head_t poll_head;
 
     uint8_t buf[TTY_RB_SIZE];
     /// @brief Where the next input byte is written
@@ -102,8 +103,8 @@ vfs_result_t tty_perform_io(void* ctx, io_request_t* request);
 /// @brief Reports whether committed input is available to read
 vfs_result_t tty_poll(void* ctx, io_poll_state_t* out_state);
 
-/// @brief Returns the tty's readiness notification object for a direction
-wait_obj_t* tty_get_poll_wait_obj(void* ctx, bool write);
+/// @brief Returns the tty's readiness channel for a direction
+poll_head_t* tty_get_poll_head(void* ctx, bool write);
 
 /**
  * @brief Write byte to tty output

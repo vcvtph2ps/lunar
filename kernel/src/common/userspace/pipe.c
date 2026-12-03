@@ -27,9 +27,9 @@ struct pipe {
     /// Signaled whenever there is room for a blocked writer, or the readers closed
     wait_obj_t write_wait;
 
-    /// @brief Readiness notifications
-    wait_obj_t poll_read;
-    wait_obj_t poll_write;
+    /// @brief Readiness channels
+    poll_head_t poll_read;
+    poll_head_t poll_write;
 
     /// The ring buffer holding the buffered bytes
     uint8_t* buffer;
@@ -130,9 +130,9 @@ static vfs_result_t pipe_read(pipe_t* pipe, io_request_t* request) {
     bool more = pipe->count > 0;
 
     /// Readers freed space, and may have left data for another reader
-    wait_obj_signal(&pipe->poll_write, 1);
+    poll_head_notify(&pipe->poll_write);
     if(more) {
-        wait_obj_signal(&pipe->poll_read, 1);
+        poll_head_notify(&pipe->poll_read);
     }
 
     lock_release(&pipe->lock);
@@ -201,9 +201,9 @@ static vfs_result_t pipe_write(pipe_t* pipe, io_request_t* request) {
     bool space_left = pipe->count < pipe->capacity;
 
     /// Writers made data available, and may have left room for another writer
-    wait_obj_signal(&pipe->poll_read, 1);
+    poll_head_notify(&pipe->poll_read);
     if(space_left) {
-        wait_obj_signal(&pipe->poll_write, 1);
+        poll_head_notify(&pipe->poll_write);
     }
 
     lock_release(&pipe->lock);
@@ -264,7 +264,7 @@ static vfs_result_t pipe_poll(fd_store_file_t* file, io_poll_state_t* out_state)
     return VFS_RESULT_OK;
 }
 
-static wait_obj_t* pipe_get_poll_wait_obj(fd_store_file_t* file, bool write) {
+static poll_head_t* pipe_get_poll_head(fd_store_file_t* file, bool write) {
     pipe_t* pipe = file->data;
     return write ? &pipe->poll_write : &pipe->poll_read;
 }
@@ -286,8 +286,8 @@ static void pipe_release(fd_store_file_t* file) {
     bool no_readers = pipe->readers_open == 0;
     bool no_writers = pipe->writers_open == 0;
 
-    wait_obj_signal(&pipe->poll_read, 1);
-    wait_obj_signal(&pipe->poll_write, 1);
+    poll_head_notify(&pipe->poll_read);
+    poll_head_notify(&pipe->poll_write);
 
     uint8_t* buffer = pipe->buffer;
     size_t capacity = pipe->capacity;
@@ -312,7 +312,7 @@ const fd_store_file_ops_t g_pipe_file_ops = {
     .perform_io = pipe_perform_io,
     .get_attributes = pipe_get_attributes,
     .poll = pipe_poll,
-    .get_poll_wait_obj = pipe_get_poll_wait_obj,
+    .get_poll_head = pipe_get_poll_head,
     .release = pipe_release,
 };
 
@@ -331,8 +331,8 @@ pipe_t* pipe_create() {
     pipe->lock = LOCK_INIT;
     pipe->read_wait = WAIT_OBJ_INIT_SYNCHRONIZATION();
     pipe->write_wait = WAIT_OBJ_INIT_SYNCHRONIZATION();
-    pipe->poll_read = WAIT_OBJ_INIT_NOTIFICATION();
-    pipe->poll_write = WAIT_OBJ_INIT_NOTIFICATION();
+    poll_head_init(&pipe->poll_read);
+    poll_head_init(&pipe->poll_write);
     pipe->capacity = PIPE_CAPACITY;
     pipe->head = 0;
     pipe->tail = 0;
