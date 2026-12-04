@@ -246,10 +246,14 @@ void sched_wait_multiple(wait_obj_t** objects, size_t count, wait_obj_wait_type_
     sched_wait_multiple_common(objects, count, type, timeout_ms, false);
 }
 
-void sched_wait_multiple_interruptible(wait_obj_t** objects, size_t count, wait_obj_wait_type_t type, uint64_t timeout_ms) {
+bool sched_wait_multiple_interruptible(wait_obj_t** objects, size_t count, wait_obj_wait_type_t type, uint64_t timeout_ms) {
+    thread_t* thread = sched_arch_thread_current();
     sched_wait_multiple_common(objects, count, type, timeout_ms, true);
+    return ATOMIC_XCHG(&thread->interrupted, false, ATOMIC_ACQ_REL);
 }
 
-void sched_wait_single_interruptible(wait_obj_t* obj, uint64_t timeout_ms) {
+bool sched_wait_single_interruptible(wait_obj_t* obj, uint64_t timeout_ms) {
+    thread_t* thread = sched_arch_thread_current();
     sched_wait_multiple_common(&obj, 1, WAIT_OBJ_WAIT_ANY, timeout_ms, true);
+    return ATOMIC_XCHG(&thread->interrupted, false, ATOMIC_ACQ_REL);
 }

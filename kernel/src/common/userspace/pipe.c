@@ -120,8 +120,7 @@ static vfs_result_t pipe_read(pipe_t* pipe, io_request_t* request) {
         }
 
         lock_release(&pipe->lock);
-        sched_wait_single_interruptible(&pipe->read_wait, UINT64_MAX);
-        interrupted = sched_thread_interrupted();
+        interrupted = sched_wait_single_interruptible(&pipe->read_wait, UINT64_MAX);
         lock_acquire(&pipe->lock);
     }
 
@@ -190,8 +189,7 @@ static vfs_result_t pipe_write(pipe_t* pipe, io_request_t* request) {
         }
 
         lock_release(&pipe->lock);
-        sched_wait_single_interruptible(&pipe->write_wait, UINT64_MAX);
-        interrupted = sched_thread_interrupted();
+        interrupted = sched_wait_single_interruptible(&pipe->write_wait, UINT64_MAX);
         lock_acquire(&pipe->lock);
     }
 

@@ -92,29 +92,21 @@ void sched_wait_multiple(wait_obj_t** objects, size_t count, wait_obj_wait_type_
 
 /**
  * @brief Blocks on multiple objects, allowing a pending signal to abort the wait
- * @note Callers must check sched_thread_interrupted() afterwards to detect an aborted wait
+ * @returns True if the wait was interrupted
  */
-void sched_wait_multiple_interruptible(wait_obj_t** objects, size_t count, wait_obj_wait_type_t type, uint64_t timeout_ms);
+bool sched_wait_multiple_interruptible(wait_obj_t** objects, size_t count, wait_obj_wait_type_t type, uint64_t timeout_ms);
 
 /**
  * @brief Blocks the current thread on an interruptible wait, i.e. one a signal may abort
  * @param timeout_ms The timeout in milliseconds, or UINT64_MAX for no timeout
- * @note Callers must check sched_thread_interrupted() afterwards to detect an aborted wait
+ * @returns True if the wait was interrupted
  */
-void sched_wait_single_interruptible(wait_obj_t* obj, uint64_t timeout_ms);
+bool sched_wait_single_interruptible(wait_obj_t* obj, uint64_t timeout_ms);
 
 /**
  * @brief Wakes a thread that is blocked in an interruptible wait so it can notice a pending signal
  */
 void sched_thread_interrupt(thread_t* thread);
-
-/**
- * @brief Checks and clears the current thread's interrupted flag
- * @return true if the current thread was interrupted since the last check
- */
-bool sched_thread_interrupted();
-
-///
 
 /**
  * @brief Initializes the scheduler for the current core

@@ -195,11 +195,6 @@ void sched_thread_interrupt(thread_t* thread) {
     }
 }
 
-bool sched_thread_interrupted() {
-    thread_t* thread = sched_arch_thread_current();
-    return ATOMIC_XCHG(&thread->interrupted, false, ATOMIC_ACQ_REL);
-}
-
 void sched_arch_init(uint32_t core_id);
 
 void sched_init(uint32_t core_id) {

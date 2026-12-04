@@ -503,8 +503,7 @@ static vfs_result_t tty_vfs_read(tty_t* tty, io_request_t* request) {
             return VFS_RESULT_ERR_WOULD_BLOCK;
         }
 
-        sched_wait_single_interruptible(&tty->wait_obj, UINT64_MAX);
-        bool interrupted = sched_thread_interrupted();
+        bool interrupted = sched_wait_single_interruptible(&tty->wait_obj, UINT64_MAX);
         lock_acquire(&tty->lock);
 
         /// a signal arrived while we were blocked, report EINTR if there is still nothing to read

@@ -115,10 +115,8 @@ static syscall_ret_t syscall_sys_sleep(syscall_args_t* argument_data, uint64_t c
     uint64_t nanos = (timespec.tv_sec * 1000000000ul) + timespec.tv_nsec;
 
     timer_wait_t* timer = timer_wait_create_ns(clock, nanos);
-    sched_wait_single_interruptible(&timer->obj, UINT64_MAX);
-
+    bool interrupted = sched_wait_single_interruptible(&timer->obj, UINT64_MAX);
     uint64_t end_nanos = time_get_from_source(clock);
-    bool interrupted = sched_thread_interrupted();
 
     timer_wait_free(timer);
 
@@ -137,7 +135,6 @@ SYSCALL_DEFINE(syscall_sys_pause, SYSCALL_SYS_PAUSE, void);
 static syscall_ret_t syscall_sys_pause(syscall_args_t* argument_data) {
     (void) argument_data;
     sched_wait_multiple_interruptible(nullptr, 0, WAIT_OBJ_WAIT_ANY, UINT64_MAX);
-    sched_thread_interrupted(); // @note: we need to clear the interrupted value here
     return SYSCALL_RET_ERROR(SYSCALL_ERROR_INTR);
 }
 

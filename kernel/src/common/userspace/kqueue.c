@@ -781,8 +781,7 @@ syscall_ret_t kqueue_kevent(kqueue_t* queue, fd_store_t* store, const uapi_keven
         }
 
         wait_obj_t* wait_obj = &queue->poll_head.wait;
-        sched_wait_multiple_interruptible(&wait_obj, 1, WAIT_OBJ_WAIT_ANY, remaining_ms);
-        interrupted = sched_thread_interrupted();
+        interrupted = sched_wait_multiple_interruptible(&wait_obj, 1, WAIT_OBJ_WAIT_ANY, remaining_ms);
     }
 
     result = scan.count;
