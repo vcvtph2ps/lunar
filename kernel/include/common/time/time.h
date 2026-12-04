@@ -46,18 +46,22 @@ time_timer_t* time_get_timekeeping_timer();
  */
 void time_init(time_timer_t* timekeeping_timer);
 
+/**
+ * @brief Returns the number of nanoseconds elapsed from the timer at @p source
+ * @return Nanosecond value from the timer for @p source
+ */
 uint64_t time_get_from_source(time_source_t source);
 
 /**
- * @brief Returns the number of nanoseconds elapsed since time_init() was called.
- * The value is strictly monotonically increasing and is never affected by realtime clock adjustments
- * @return Nanoseconds since boot (monotonic)
+ * @brief Returns the number of nanoseconds elapsed since time_init() was called
+ * The value is monotonically increasing and isn't affected by realtime adjustments
+ * @return Nanoseconds since boot
  */
 uint64_t time_monotonic_ns();
 
 /**
  * @brief Returns the current wall-clock time as nanoseconds since the UNIX epoch
- * @return Nanoseconds since the UNIX epoch (realtime)
+ * @return Nanoseconds since the UNIX epoch
  */
 uint64_t time_realtime_ns();
 
