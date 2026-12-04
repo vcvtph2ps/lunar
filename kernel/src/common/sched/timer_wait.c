@@ -10,12 +10,18 @@
 static spinlock_no_dpc_t g_timer_wait_lock = SPINLOCK_NO_DPC_INIT;
 static list_t g_timer_waits = LIST_INIT;
 
-timer_wait_t* timer_wait_create(uint64_t msec) {
+timer_wait_t* timer_wait_create(time_source_t source, uint64_t msec) {
+    return timer_wait_create_ns(source, msec * 1000000ULL);
+}
+
+timer_wait_t* timer_wait_create_ns(time_source_t source, uint64_t nsec) {
     timer_wait_t* timer = heap_zalloc(sizeof(timer_wait_t));
     assert(timer != nullptr);
 
+    timer->source = source;
     timer->obj = WAIT_OBJ_INIT_NOTIFICATION();
-    timer->deadline_ns = time_monotonic_ns() + (msec * 1000000ULL);
+    timer->started_ns = time_get_from_source(source);
+    timer->deadline_ns = timer->started_ns + nsec;
     ATOMIC_STORE(&timer->pending, true, ATOMIC_RELEASE);
 
     spinlock_no_dpc_lock(&g_timer_wait_lock);
@@ -46,8 +52,6 @@ void timer_wait_free(timer_wait_t* timer) {
 }
 
 void timer_wait_check() {
-    uint64_t now = time_monotonic_ns();
-
     while(true) {
         timer_wait_t* timer = nullptr;
 
@@ -55,7 +59,7 @@ void timer_wait_check() {
         list_node_t* node = g_timer_waits.head;
         if(node != nullptr) {
             timer_wait_t* head = CONTAINER_OF(node, timer_wait_t, list_node);
-            if(head->deadline_ns <= now) {
+            if(head->deadline_ns <= time_get_from_source(head->source)) {
                 list_pop_front(&g_timer_waits);
                 ATOMIC_STORE(&head->pending, false, ATOMIC_RELEASE);
                 timer = head;

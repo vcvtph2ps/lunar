@@ -3,6 +3,7 @@
 #include <common/lunar_build_info.h>
 #include <common/sched/sched.h>
 #include <common/sched/thread.h>
+#include <common/sched/timer_wait.h>
 #include <common/time/time.h>
 #include <common/userspace/syscall.h>
 #include <common/userspace/syscall_defs.h>
@@ -71,22 +72,15 @@ static syscall_ret_t syscall_sys_uname(syscall_args_t* argument_data, void* unam
     return SYSCALL_RET_VOID();
 }
 
-#define CLOCK_REALTIME 0
-#define CLOCK_MONOTONIC 1
-SYSCALL_DEFINE(syscall_sys_clock_gettime, SYSCALL_SYS_CLOCK_GETTIME, void, uint64_t, clock, void*, timespec_buffer);
-static syscall_ret_t syscall_sys_clock_gettime(syscall_args_t* argument_data, uint64_t clock, void* timespec_buffer) {
+SYSCALL_DEFINE(syscall_sys_clock_gettime, SYSCALL_SYS_CLOCK_GETTIME, void, time_source_t, clock, void*, timespec_buffer);
+static syscall_ret_t syscall_sys_clock_gettime(syscall_args_t* argument_data, time_source_t clock, void* timespec_buffer) {
     (void) argument_data;
 
-    uint64_t nanoseconds;
-    switch(clock) {
-        case CLOCK_REALTIME: // CLOCK_REALTIME
-            nanoseconds = time_realtime_ns();
-            break;
-        case CLOCK_MONOTONIC: // CLOCK_MONOTONIC
-            nanoseconds = time_monotonic_ns();
-            break;
-        default: return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
+    if(clock != TIME_SOURCE_MONOTONIC && clock != TIME_SOURCE_REALTIME) {
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
     }
+
+    uint64_t nanoseconds = time_get_from_source(clock);
 
     userptr_t* ubuffer = userptr_create((uintptr_t) timespec_buffer, sizeof(uapi_timespec_t));
     if(!ubuffer) {
@@ -99,6 +93,52 @@ static syscall_ret_t syscall_sys_clock_gettime(syscall_args_t* argument_data, ui
     };
     userptr_write_full(ubuffer, &timespec);
     return SYSCALL_RET_VOID();
+}
+
+
+SYSCALL_DEFINE(syscall_sys_sleep, SYSCALL_SYS_SLEEP, void, uint64_t, clock, void*, timespec_buffer);
+static syscall_ret_t syscall_sys_sleep(syscall_args_t* argument_data, uint64_t clock, void* timespec_buffer) {
+    (void) argument_data;
+
+    if(clock != TIME_SOURCE_MONOTONIC && clock != TIME_SOURCE_REALTIME) {
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
+    }
+
+    userptr_t* ubuffer = userptr_create((uintptr_t) timespec_buffer, sizeof(uapi_timespec_t));
+    if(!ubuffer) {
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_TOO_BIG);
+    }
+
+    uapi_timespec_t timespec = { 0 };
+    userptr_read_full(ubuffer, &timespec);
+
+    uint64_t nanos = (timespec.tv_sec * 1000000000ul) + timespec.tv_nsec;
+
+    timer_wait_t* timer = timer_wait_create_ns(clock, nanos);
+    sched_wait_single_interruptible(&timer->obj, UINT64_MAX);
+
+    uint64_t end_nanos = time_get_from_source(clock);
+    bool interrupted = sched_thread_interrupted();
+
+    timer_wait_free(timer);
+
+    timespec.tv_sec = (int64_t) (end_nanos / 1000000000u);
+    timespec.tv_nsec = (uint32_t) (end_nanos % 1000000000u);
+
+    userptr_write_full(ubuffer, &timespec);
+    if(interrupted) {
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_INTR);
+    } else {
+        return SYSCALL_RET_VOID();
+    }
+}
+
+SYSCALL_DEFINE(syscall_sys_pause, SYSCALL_SYS_PAUSE, void);
+static syscall_ret_t syscall_sys_pause(syscall_args_t* argument_data) {
+    (void) argument_data;
+    sched_wait_multiple_interruptible(nullptr, 0, WAIT_OBJ_WAIT_ANY, UINT64_MAX);
+    sched_thread_interrupted(); // @note: we need to clear the interrupted value here
+    return SYSCALL_RET_ERROR(SYSCALL_ERROR_INTR);
 }
 
 #if defined(__x86_64__)

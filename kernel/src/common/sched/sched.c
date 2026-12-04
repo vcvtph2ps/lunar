@@ -215,7 +215,7 @@ void sched_init(uint32_t core_id) {
 }
 
 void sched_sleep(uint64_t msec) {
-    timer_wait_t* timer = timer_wait_create(msec);
+    timer_wait_t* timer = timer_wait_create(TIME_SOURCE_MONOTONIC, msec);
     sched_wait_single(&timer->obj, UINT64_MAX);
     timer_wait_free(timer);
 }

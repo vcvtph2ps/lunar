@@ -82,6 +82,8 @@ typedef enum : uint64_t {
 #endif
     SYSCALL_SYS_UNAME = 22,
     SYSCALL_SYS_CLOCK_GETTIME = 23,
+    SYSCALL_SYS_SLEEP = 24,
+    SYSCALL_SYS_PAUSE = 25,
 
     SYSCALL_VM_MAP = 30,
     SYSCALL_VM_UNMAP = 31,

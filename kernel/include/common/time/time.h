@@ -1,6 +1,7 @@
 #pragma once
 #include <common/sync/spinlock.h>
 #include <stdint.h>
+#include <uapi/types.h>
 
 typedef struct time_timer time_timer_t;
 
@@ -29,6 +30,11 @@ struct time_timer {
     void* private;
 };
 
+typedef enum {
+    TIME_SOURCE_MONOTONIC = UAPI_CLOCK_MONOTONIC,
+    TIME_SOURCE_REALTIME = UAPI_CLOCK_REALTIME
+} time_source_t;
+
 /**
  * @brief Returns the timer used for timekeeping. This is the timer that is used to implement time_monotonic_ns() and time_realtime_ns()
  */
@@ -39,6 +45,8 @@ time_timer_t* time_get_timekeeping_timer();
  * @note Must be called on the BSP after arch_tsc_calibrate() and after g_bootloader_info.boot_timestamp has been populated
  */
 void time_init(time_timer_t* timekeeping_timer);
+
+uint64_t time_get_from_source(time_source_t source);
 
 /**
  * @brief Returns the number of nanoseconds elapsed since time_init() was called.

@@ -8,6 +8,8 @@
 #include <lib/list.h>
 #include <memory/heap.h>
 
+#include "common/time/time.h"
+
 void sched_wait_single(wait_obj_t* obj, uint64_t timeout_ms) {
     sched_wait_multiple(&obj, 1, WAIT_OBJ_WAIT_ANY, timeout_ms);
 }
@@ -191,7 +193,7 @@ static void sched_wait_multiple_common(wait_obj_t** objects, size_t count, wait_
 
     timer_wait_t* timer = nullptr;
     if(timeout_ms != UINT64_MAX) {
-        timer = timer_wait_create(timeout_ms);
+        timer = timer_wait_create(TIME_SOURCE_MONOTONIC, timeout_ms);
         entry.timeout_obj = &timer->obj;
     }
 
