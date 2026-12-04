@@ -170,6 +170,9 @@ thread_t* sched_arch_fork_thread_user(process_t* process, thread_t* parent, virt
     thread->fsbase = n_parent_thread->fsbase;
     thread->gsbase = n_parent_thread->gsbase;
 
+    /// The child starts with the signal mask of the thread that called fork
+    thread->common.signal.masked_signal_set = parent->signal.masked_signal_set;
+
     arch_fpu_save(n_parent_thread->fpu_area);
     memory_copy(thread->fpu_area, n_parent_thread->fpu_area, arch_fpu_area_size());
 

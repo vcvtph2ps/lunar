@@ -182,6 +182,9 @@ thread_t* sched_arch_fork_thread_user(process_t* process, thread_t* parent, virt
     arch_fpu_save(arch_parent->fpu_area);
     memory_copy(thread->fpu_area, arch_parent->fpu_area, arch_fpu_area_size());
 
+    /// The child starts with the signal mask of the thread that called fork
+    thread->common.signal.masked_signal_set = parent->signal.masked_signal_set;
+
     return &thread->common;
 }
 

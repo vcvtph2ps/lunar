@@ -148,6 +148,12 @@ static void process_init_common(process_t* process) {
 process_t* process_fork(process_t* parent) {
     process_t* process = heap_zalloc(sizeof(process_t));
     process_init_common(process);
+
+    /// Signal handlers are inherited across fork
+    spinlock_lock(&parent->signal_handler.lock);
+    memory_copy(process->signal_handler.handlers, parent->signal_handler.handlers, sizeof(parent->signal_handler.handlers));
+    spinlock_unlock(&parent->signal_handler.lock);
+
     process->parent = parent;
     process->parent_process_id = parent->process_id;
     process->current_working_dir = vfs_node_get(parent->current_working_dir);
