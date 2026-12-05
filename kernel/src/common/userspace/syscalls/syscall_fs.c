@@ -386,12 +386,13 @@ static syscall_ret_t syscall_fs_chdir(syscall_args_t* argument_data, void* path_
     vfs_result_t result = vfs_lookup(&VFS_MAKE_REL_PATH(process->current_working_dir, path), true, &out_result_node);
     LOG_UTRC("pathname=%s | result=%d\n", path, result);
     heap_free(path, path_size);
-    if(out_result_node->type != VFS_NODE_TYPE_DIR) {
-        return SYSCALL_RET_ERROR(SYSCALL_ERROR_NOTDIR);
-    }
 
     if(syscall_from_vfs_result(result).is_error) {
         return syscall_from_vfs_result(result);
+    }
+
+    if(out_result_node->type != VFS_NODE_TYPE_DIR) {
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_NOTDIR);
     }
 
     process->current_working_dir = out_result_node;
