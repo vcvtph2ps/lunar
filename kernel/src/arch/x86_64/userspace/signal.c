@@ -122,7 +122,7 @@ void signal_arch_setup_frame(arch_interrupt_frame_t* frame, uapi_signal_info_t* 
 
     frame.state.rip = context->mcontext.pc;
     frame.state.cs = 0x2b; // lmode user code
-    frame.state.rflags = context->mcontext.flags;
+    frame.state.rflags = (context->mcontext.flags & ~0x3200) | 0x2; // Mask off IOPL and IF, set reserved to 1
     frame.state.rsp = context->mcontext.gregs[7];
     frame.state.ss = 0x23; // lmode user data
 
