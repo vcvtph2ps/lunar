@@ -16,6 +16,7 @@
 #include <memory/pagedb.h>
 #include <memory/pmm.h>
 #include <memory/ptm.h>
+#include <memory/vma.h>
 #include <memory/vmk.h>
 #include <uapi/signal.h>
 
@@ -689,6 +690,10 @@ static vma_fault_result_t file_cow_fault(vma_region_t* region, uintptr_t vaddr) 
 }
 
 vma_fault_result_t vma_fix_page(vma_address_space_t* address_space, vma_fault_reason_t reason, uintptr_t vaddr) {
+    if(reason == VMA_FAULT_UKKNOWN) {
+        return VMA_FAULT_UNRESOLVED;
+    }
+
     vma_region_t* region = addr_to_region(address_space, vaddr);
     if(region == nullptr)
         return VMA_FAULT_UNRESOLVED;
@@ -729,9 +734,6 @@ vma_fault_result_t vma_fix_page(vma_address_space_t* address_space, vma_fault_re
 }
 
 bool vma_handle_page_fault(uintptr_t address, vma_fault_reason_t fault) {
-    if(fault == VMA_FAULT_UKKNOWN)
-        return false;
-
     thread_t* thread = &CPU_LOCAL_GET_CURRENT_THREAD()->common;
     if(thread->process == nullptr || thread->process->address_space == nullptr)
         return false;
