@@ -55,7 +55,10 @@ static vma_fault_result_t vmk_fix_page(vma_address_space_t* address_space, vma_f
 }
 
 static vma_region_t* vmk_allocate_region() {
-    spinlock_no_dpc_lock(&g_vmk_address_space_lock);
+    // @note: this sucks, vma_rewrite_common() allocates regions while already holding the address space lock, which in our case, is the global address space
+    bool lock_already_held = spinlock_is_held_by_self(&g_vmk_address_space_lock);
+    if(!lock_already_held)
+        spinlock_no_dpc_lock(&g_vmk_address_space_lock);
     spinlock_no_dpc_lock(&g_region_cache_lock);
     if(g_region_cache.count == 0) {
         spinlock_no_dpc_unlock(&g_region_cache_lock);
@@ -88,7 +91,8 @@ static vma_region_t* vmk_allocate_region() {
 
     list_node_t* node = list_pop(&g_region_cache);
     spinlock_no_dpc_unlock(&g_region_cache_lock);
-    spinlock_no_dpc_unlock(&g_vmk_address_space_lock);
+    if(!lock_already_held)
+        spinlock_no_dpc_unlock(&g_vmk_address_space_lock);
     return CONTAINER_OF(node, vma_region_t, region_cache_node);
 }
 
