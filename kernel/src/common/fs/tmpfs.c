@@ -322,6 +322,34 @@ static vfs_result_t tmpfs_dir_rename(vfs_node_t* old_dir, const char* old_name, 
     return VFS_RESULT_OK;
 }
 
+static vfs_result_t tmpfs_dir_unlink(vfs_node_t* node, const char* name) {
+    tmpfs_info_t* info = node->private_data;
+
+    spinlock_lock(&info->lock);
+
+    tmpfs_file_t** link = &info->files;
+    while(*link != nullptr && string_compare((*link)->name, name) != 0)
+        link = &(*link)->next;
+
+    tmpfs_file_t* file = *link;
+    if(file == nullptr) {
+        spinlock_unlock(&info->lock);
+        return VFS_RESULT_ERR_NOT_FOUND;
+    }
+
+    *link = file->next;
+    file->next = nullptr;
+
+    spinlock_unlock(&info->lock);
+
+    if(file->vfs_inode != nullptr)
+        vfs_inode_put(file->vfs_inode);
+    else
+        tmpfs_destroy_file(file);
+
+    return VFS_RESULT_OK;
+}
+
 static vfs_result_t tmpfs_dir_attr(vfs_node_t* node, vfs_node_attr_t* out_attr) {
     tmpfs_info_t* info = node->private_data;
 
@@ -404,6 +432,7 @@ static vfs_node_ops_t g_tmpfs_dir_ops = {
     .read_dir = tmpfs_dir_read_dir,
     .create = tmpfs_dir_create,
     .rename = tmpfs_dir_rename,
+    .unlink = tmpfs_dir_unlink,
     .get_attributes = tmpfs_dir_attr,
 };
 

@@ -1222,3 +1222,51 @@ static syscall_ret_t syscall_fs_renameat(syscall_args_t* argument_data, uint32_t
     (void) argument_data;
     return rename_common(olddirfd, old_path, newdirfd, new_path);
 }
+
+SYSCALL_DEFINE(syscall_fs_unlink, SYSCALL_FS_UNLINK, void, uint32_t, dirfd, void*, path, uint32_t, flags);
+static syscall_ret_t syscall_fs_unlink(syscall_args_t* argument_data, uint32_t dirfd, void* path_ptr, uint32_t flags) {
+    (void) argument_data;
+    process_t* process = CPU_LOCAL_GET_CURRENT_THREAD()->common.process;
+    vfs_result_t result = VFS_RESULT_ERR_UNSUPPORTED;
+
+    if((flags & ~(uint32_t) UAPI_AT_REMOVEDIR) != 0)
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
+
+    char* pathname;
+    syscall_ret_t ret = copy_path_from_user(path_ptr, &pathname);
+    if(ret.is_error)
+        return ret;
+
+    size_t path_size = string_length(pathname) + 1;
+    if(pathname[0] == '\0') {
+        heap_free(pathname, path_size);
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_NOENT);
+    }
+
+    vfs_path_t vfs_path;
+    ret = path_from_dirfd(process, dirfd, pathname, &vfs_path);
+    if(ret.is_error) {
+        heap_free(pathname, path_size);
+        return ret;
+    }
+
+    vfs_node_t* target = nullptr;
+    result = vfs_lookup(&vfs_path, false, &target);
+    if(result == VFS_RESULT_OK) {
+        bool is_dir = target->type == VFS_NODE_TYPE_DIR;
+        vfs_node_put(target);
+
+        if((flags & UAPI_AT_REMOVEDIR) != 0) {
+            result = is_dir ? vfs_unlink(&vfs_path) : VFS_RESULT_ERR_NOT_DIR;
+        } else {
+            result = is_dir ? VFS_RESULT_ERR_IS_DIR : vfs_unlink(&vfs_path);
+        }
+    }
+
+    LOG_UTRC("dirfd=%d, path=%s, flags=%x | result=%d\n", dirfd, pathname, flags, result);
+
+    if(vfs_path.node != nullptr)
+        vfs_node_put(vfs_path.node);
+    heap_free(pathname, path_size);
+    return syscall_from_vfs_result(result);
+}

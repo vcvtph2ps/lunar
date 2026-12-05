@@ -868,3 +868,50 @@ cleanup_paths:
     heap_free(old_parent_path, string_length(old_parent_path) + 1);
     return res;
 }
+
+vfs_result_t vfs_unlink(const vfs_path_t* path) {
+    char* parent_path;
+    const char* name;
+
+    vfs_result_t res = split_path(path, &parent_path, &name);
+    if(res != VFS_RESULT_OK)
+        return res;
+
+    vfs_dentry_t* parent;
+    res = lookup_parent(path->node, parent_path, &parent);
+    heap_free(parent_path, string_length(parent_path) + 1);
+    if(res != VFS_RESULT_OK)
+        return res;
+
+    if(parent->node->ops->unlink == nullptr) {
+        vfs_dentry_put(parent);
+        return VFS_RESULT_ERR_UNSUPPORTED;
+    }
+
+    vfs_dentry_t* entry = nullptr;
+    res = lookup_component(parent, name, &entry);
+    if(res != VFS_RESULT_OK)
+        goto cleanup_parent;
+
+    if(entry->node == nullptr) {
+        res = VFS_RESULT_ERR_NOT_FOUND;
+        goto cleanup_entry;
+    }
+
+    rwspinlock_write_t* parent_lock = rwspinlock_lock_write(&parent->rwspinlock);
+
+    lock_acquire(&parent->node->lock);
+    res = parent->node->ops->unlink(parent->node, name);
+    lock_release(&parent->node->lock);
+
+    if(res == VFS_RESULT_OK)
+        vfs_dcache_invalidate(parent, name);
+
+    rwspinlock_unlock_write(parent_lock);
+
+cleanup_entry:
+    vfs_dentry_put(entry);
+cleanup_parent:
+    vfs_dentry_put(parent);
+    return res;
+}

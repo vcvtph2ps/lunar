@@ -142,11 +142,18 @@ struct vfs_node_ops {
 
     /**
      * @brief Renames a child of `node` to `new_name` in `new_node`, replacing any existing entry
-     * @return VFS_RESULT_ERR_NOT_FOUND if the source does not exist, VFS_RESULT_ERR_UNSUPPORTED if
-     *         the source and destination are on different filesystems
+     * @return VFS_RESULT_ERR_NOT_FOUND if the source does not exist, VFS_RESULT_ERR_UNSUPPORTED if the source and destination are on different filesystems
      * @note May be nullptr for read only filesystems
      */
     vfs_result_t (*rename)(vfs_node_t* node, const char* old_name, vfs_node_t* new_node, const char* new_name);
+
+    /**
+     * @brief Removes the child of `node` named `name`
+     * @return VFS_RESULT_ERR_NOT_FOUND if the child does not exist, or VFS_RESULT_ERR_IS_DIR if it is a directory
+     * @note May be nullptr for read only filesystems
+     * @note The child's inode is released once the last reference to it is dropped
+     */
+    vfs_result_t (*unlink)(vfs_node_t* node, const char* name);
 
     /// @brief Performs IO on the given node
     vfs_result_t (*perform_io)(vfs_node_t* node, io_request_t* request);
@@ -285,6 +292,12 @@ poll_head_t* vfs_get_poll_head_node(vfs_node_t* node, bool write);
  * @note Extending reads back as zeroes, shrinking discards the cached pages past the new end
  */
 vfs_result_t vfs_truncate_node(vfs_node_t* node, size_t size);
+
+/**
+ * @brief Unlinks a vnode from a dirent name
+ * @param path Path to the direntry to unlink
+ */
+vfs_result_t vfs_unlink(const vfs_path_t* path);
 
 /**
  * @brief Constructs a path representing the absolute path to the given node
