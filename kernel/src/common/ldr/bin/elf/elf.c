@@ -3,6 +3,7 @@
 #include <common/fs/vfs.h>
 #include <common/ldr/abi/sysv.h>
 #include <common/ldr/bin/elf.h>
+#include <common/ldr/bin/elf_fmt.h>
 #include <common/ldr/ldr.h>
 #include <common/log.h>
 #include <lib/string.h>
@@ -10,17 +11,6 @@
 #include <memory/heap.h>
 #include <memory/vmk.h>
 #include <memory/vmu.h>
-
-#include "elf_fmt.h"
-
-
-#if defined(__x86_64__)
-#define ELF_MACHINE_EXPECTED ELF_MACHINE_X86_64
-#define ELF_MACHINE_EXPECTED_NAME "ELF_MACHINE_X86_64"
-#elif defined(__riscv) && __riscv_xlen == 64
-#define ELF_MACHINE_EXPECTED ELF_MACHINE_RISCV
-#define ELF_MACHINE_EXPECTED_NAME "ELF_MACHINE_RISCV"
-#endif
 
 static bool elf_can_load(const void* buffer, size_t size) {
     if(!buffer || size < 4) {

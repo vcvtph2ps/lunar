@@ -36,6 +36,11 @@ SECTIONS
     rodata_start = .;
     .rodata : {
         *(.rodata .rodata.*)
+        *(.srodata .srodata.*)
+        . = ALIGN(8);
+        __ksymtab_start = .;
+        KEEP(*(.ksymtab))
+        __ksymtab_end = .;
     } :rodata
     rodata_end = .;
 

@@ -1,7 +1,9 @@
 #include <common/arch.h>
 #include <common/cmdline.h>
+#include <common/driver/loader.h>
 #include <common/fs/vfs.h>
 #include <common/init.h>
+#include <common/ldr/bin/elf.h>
 #include <common/ldr/ldr.h>
 #include <common/log.h>
 #include <common/sched/process_group.h>
@@ -14,7 +16,6 @@
 #include <memory/heap.h>
 #include <memory/ptm.h>
 #include <stdint.h>
-
 
 #define INIT_SEARCH_LOCATIONS _("/usr/bin/init") _("/usr/bin/bash")
 
@@ -54,11 +55,28 @@ static bool try_load(const char* path, vfs_node_t* node, process_t** out_process
     return true;
 }
 
+static void load_drivers(void) {
+    vfs_node_t* node;
+    vfs_result_t result = vfs_lookup(&VFS_MAKE_ABS_PATH("/usr/lib/drivers/driver.so"), true, &node);
+    if(result != VFS_RESULT_OK) {
+        LOG_KTRC("init: no driver at /usr/lib/drivers/driver.so (%d)\n", result);
+        return;
+    }
+
+    if(loader_load_driver(node))
+        LOG_OKAY("init: loaded /usr/lib/drivers/driver.so\n");
+    else
+        LOG_FAIL("init: failed to load /usr/lib/drivers/driver.so\n");
+
+    vfs_node_put(node);
+}
+
 void init_stage_userspace(uint32_t core_id) {
     if(!INIT_CORE_IS_BSP(core_id)) {
         return;
     }
     syscall_init();
+    load_drivers();
 
     const char* init_override = nullptr;
     const char* const* init_locations;
