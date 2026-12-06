@@ -59,18 +59,20 @@ void timer_wait_check() {
         list_node_t* node = g_timer_waits.head;
         if(node != nullptr) {
             timer_wait_t* head = CONTAINER_OF(node, timer_wait_t, list_node);
-            if(head->deadline_ns <= time_get_from_source(head->source)) {
+            if(head->deadline_ns <= time_get_from_source(head->source) && ATOMIC_XCHG(&head->pending, false, ATOMIC_ACQ_REL)) {
                 list_pop_front(&g_timer_waits);
-                ATOMIC_STORE(&head->pending, false, ATOMIC_RELEASE);
                 timer = head;
             }
         }
+
+        if(timer != nullptr) {
+            wait_obj_signal(&timer->obj, 1);
+        }
+
         spinlock_unlock(&g_timer_wait_lock, ipl);
 
         if(timer == nullptr) {
             return;
         }
-
-        wait_obj_signal(&timer->obj, 1);
     }
 }
