@@ -64,6 +64,7 @@ handler_common:
 
     mov rdi, rsp
     call x86_64_idt_handler
+    cli
 
     pop r15
     pop r14

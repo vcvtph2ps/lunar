@@ -24,6 +24,7 @@ typedef struct [[gnu::packed]] {
 } idt_entry_t;
 
 extern void x86_64_dispatch_interrupt(arch_interrupt_frame_t* frame);
+extern void x86_64_dispatch_exception(arch_interrupt_frame_t* frame);
 extern void x86_64_load_idt(idtr_t* idtr);
 
 extern uintptr_t x86_64_isr_stub_table[256];
@@ -77,7 +78,11 @@ void x86_64_idt_handler(arch_interrupt_idt_frame_t* frame) {
     interrupt_frame.is_user = (frame->state.cs & 0x3) == 3;
     interrupt_frame.state = &frame->state;
 
-    x86_64_dispatch_interrupt(&interrupt_frame);
+    if(frame->vector < 0x20) {
+        x86_64_dispatch_exception(&interrupt_frame);
+    } else {
+        x86_64_dispatch_interrupt(&interrupt_frame);
+    }
 }
 
 #pragma clang diagnostic pop

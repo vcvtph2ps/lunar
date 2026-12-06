@@ -246,6 +246,10 @@ void riscv64_dispatch_interrupt(arch_interrupt_frame_t* frame) {
     bool is_threaded;
     bool is_outmost_handler = interrupt_enter(&is_threaded);
 
+    if(is_threaded) {
+        (void) arch_interrupt_enable();
+    }
+
     run_interrupt(vector, frame);
 
     interrupt_exit(saved, is_threaded, is_outmost_handler, frame, is_user);
