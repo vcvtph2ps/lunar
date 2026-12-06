@@ -134,10 +134,10 @@ static uacpi_status ec_region_handler(uacpi_region_op op, uacpi_handle op_data) 
             ec_device_t* ec = (ec_device_t*) data->region_context;
             uint8_t addr = (uint8_t) data->address;
 
-            ipl_t ipl = spinlock_lock(&ec->lock);
+            ipl_t ipl = spinlock_acquire(&ec->lock);
             uint8_t value = 0;
             bool status = ec_read(ec, addr, &value);
-            spinlock_unlock(&ec->lock, ipl);
+            spinlock_release(&ec->lock, ipl);
 
             if(!status) {
                 arch_panic("ec: read failed for address 0x%02x\n", addr);
@@ -154,9 +154,9 @@ static uacpi_status ec_region_handler(uacpi_region_op op, uacpi_handle op_data) 
 
             LOG_KTRC("ec: write addr=0x%02x <- 0x%02x\n", addr, (uint8_t) data->value);
 
-            ipl_t ipl = spinlock_lock(&ec->lock);
+            ipl_t ipl = spinlock_acquire(&ec->lock);
             bool status = ec_write(ec, addr, (uint8_t) data->value);
-            spinlock_unlock(&ec->lock, ipl);
+            spinlock_release(&ec->lock, ipl);
             if(!status) {
                 arch_panic("ec: write failed for address 0x%02x\n", addr);
             }

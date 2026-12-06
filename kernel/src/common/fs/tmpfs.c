@@ -50,7 +50,7 @@ static vfs_node_ops_t g_tmpfs_file_ops;
 static bool tmpfs_read_page(vfs_inode_t* inode, uint64_t index, void* dest) {
     tmpfs_file_t* file = inode->private_data;
 
-    ipl_t ipl = spinlock_lock(&file->lock);
+    ipl_t ipl = spinlock_acquire(&file->lock);
 
     size_t offset = index * PAGE_SIZE_DEFAULT;
     if(offset < file->size) {
@@ -61,14 +61,14 @@ static bool tmpfs_read_page(vfs_inode_t* inode, uint64_t index, void* dest) {
         memory_copy(dest, file->content + offset, count);
     }
 
-    spinlock_unlock(&file->lock, ipl);
+    spinlock_release(&file->lock, ipl);
     return true;
 }
 
 static bool tmpfs_write_page(vfs_inode_t* inode, uint64_t index, const void* src) {
     tmpfs_file_t* file = inode->private_data;
 
-    ipl_t ipl = spinlock_lock(&file->lock);
+    ipl_t ipl = spinlock_acquire(&file->lock);
 
     size_t offset = index * PAGE_SIZE_DEFAULT;
     if(offset < file->size) {
@@ -79,7 +79,7 @@ static bool tmpfs_write_page(vfs_inode_t* inode, uint64_t index, const void* src
         memory_copy(file->content + offset, src, count);
     }
 
-    spinlock_unlock(&file->lock, ipl);
+    spinlock_release(&file->lock, ipl);
     return true;
 }
 
@@ -87,7 +87,7 @@ static bool tmpfs_write_page(vfs_inode_t* inode, uint64_t index, const void* src
 static bool tmpfs_resize(vfs_inode_t* inode, size_t new_size) {
     tmpfs_file_t* file = inode->private_data;
 
-    ipl_t ipl = spinlock_lock(&file->lock);
+    ipl_t ipl = spinlock_acquire(&file->lock);
 
     bool success = true;
     size_t new_capacity = MATH_MAX(new_size, 1);
@@ -108,7 +108,7 @@ static bool tmpfs_resize(vfs_inode_t* inode, size_t new_size) {
         file->size = new_size;
     }
 
-    spinlock_unlock(&file->lock, ipl);
+    spinlock_release(&file->lock, ipl);
     return success;
 }
 
@@ -155,7 +155,7 @@ static tmpfs_file_t* tmpfs_file_create(tmpfs_info_t* info, const char* name, con
     file->permissions = permissions;
     file->vfs_inode = vfs_inode_create(&g_tmpfs_file_inode_ops, file, size);
 
-    ipl_t ipl = spinlock_lock(&info->lock);
+    ipl_t ipl = spinlock_acquire(&info->lock);
     file->inode = info->next_inode++;
     if(info->files == nullptr) {
         info->files = file;
@@ -164,7 +164,7 @@ static tmpfs_file_t* tmpfs_file_create(tmpfs_info_t* info, const char* name, con
         while(tail->next != nullptr) tail = tail->next;
         tail->next = file;
     }
-    spinlock_unlock(&info->lock, ipl);
+    spinlock_release(&info->lock, ipl);
 
     return file;
 }
@@ -187,9 +187,9 @@ static tmpfs_file_t* tmpfs_find_file_locked(tmpfs_info_t* info, const char* name
 }
 
 static tmpfs_file_t* tmpfs_find_file(tmpfs_info_t* info, const char* name) {
-    ipl_t ipl = spinlock_lock(&info->lock);
+    ipl_t ipl = spinlock_acquire(&info->lock);
     tmpfs_file_t* file = tmpfs_find_file_locked(info, name);
-    spinlock_unlock(&info->lock, ipl);
+    spinlock_release(&info->lock, ipl);
     return file;
 }
 
@@ -225,14 +225,14 @@ static vfs_result_t tmpfs_dir_lookup(vfs_node_t* node, const char* name, vfs_nod
 static vfs_result_t tmpfs_dir_read_dir(vfs_node_t* node, size_t* offset, vfs_node_t** out_node, const char** out_name) {
     tmpfs_info_t* info = node->private_data;
 
-    ipl_t ipl = spinlock_lock(&info->lock);
+    ipl_t ipl = spinlock_acquire(&info->lock);
     size_t index = 0;
     tmpfs_file_t* file = info->files;
     while(file != nullptr && index < *offset) {
         file = file->next;
         index++;
     }
-    spinlock_unlock(&info->lock, ipl);
+    spinlock_release(&info->lock, ipl);
 
     if(file == nullptr) {
         if(out_name)
@@ -275,29 +275,29 @@ static vfs_result_t tmpfs_dir_rename(vfs_node_t* old_dir, const char* old_name, 
     if(new_dir->private_data != info)
         return VFS_RESULT_ERR_UNSUPPORTED;
 
-    ipl_t ipl = spinlock_lock(&info->lock);
+    ipl_t ipl = spinlock_acquire(&info->lock);
 
     tmpfs_file_t* file = tmpfs_find_file_locked(info, old_name);
     if(file == nullptr) {
-        spinlock_unlock(&info->lock, ipl);
+        spinlock_release(&info->lock, ipl);
         return VFS_RESULT_ERR_NOT_FOUND;
     }
 
     if(string_compare(old_name, new_name) == 0) {
-        spinlock_unlock(&info->lock, ipl);
+        spinlock_release(&info->lock, ipl);
         return VFS_RESULT_OK;
     }
 
     tmpfs_file_t* replaced = tmpfs_find_file_locked(info, new_name);
     if(replaced == file) {
-        spinlock_unlock(&info->lock, ipl);
+        spinlock_release(&info->lock, ipl);
         return VFS_RESULT_OK;
     }
 
     size_t new_length = string_length(new_name);
     char* new_name_copy = heap_alloc(new_length + 1);
     if(new_name_copy == nullptr) {
-        spinlock_unlock(&info->lock, ipl);
+        spinlock_release(&info->lock, ipl);
         return VFS_RESULT_ERR_NO_SPACE;
     }
     memory_copy(new_name_copy, new_name, new_length + 1);
@@ -314,7 +314,7 @@ static vfs_result_t tmpfs_dir_rename(vfs_node_t* old_dir, const char* old_name, 
     file->name = new_name_copy;
     file->name_length = new_length;
 
-    spinlock_unlock(&info->lock, ipl);
+    spinlock_release(&info->lock, ipl);
 
     if(replaced != nullptr && replaced->vfs_inode != nullptr)
         vfs_inode_put(replaced->vfs_inode);
@@ -325,21 +325,21 @@ static vfs_result_t tmpfs_dir_rename(vfs_node_t* old_dir, const char* old_name, 
 static vfs_result_t tmpfs_dir_unlink(vfs_node_t* node, const char* name) {
     tmpfs_info_t* info = node->private_data;
 
-    ipl_t ipl = spinlock_lock(&info->lock);
+    ipl_t ipl = spinlock_acquire(&info->lock);
 
     tmpfs_file_t** link = &info->files;
     while(*link != nullptr && string_compare((*link)->name, name) != 0) link = &(*link)->next;
 
     tmpfs_file_t* file = *link;
     if(file == nullptr) {
-        spinlock_unlock(&info->lock, ipl);
+        spinlock_release(&info->lock, ipl);
         return VFS_RESULT_ERR_NOT_FOUND;
     }
 
     *link = file->next;
     file->next = nullptr;
 
-    spinlock_unlock(&info->lock, ipl);
+    spinlock_release(&info->lock, ipl);
 
     if(file->vfs_inode != nullptr)
         vfs_inode_put(file->vfs_inode);

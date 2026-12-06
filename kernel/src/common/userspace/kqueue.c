@@ -93,19 +93,19 @@ static bool kqueue_knote_watched_lockless(fd_store_file_t* file, kqueue_event_t*
 static void kqueue_unlink_event(kqueue_event_t* knote) {
     assert_spinlock_held(&knote->file->kq_lock);
     if(knote->source != nullptr) {
-        ipl_t ipl = spinlock_lock(&knote->source->lock);
+        ipl_t ipl = spinlock_acquire(&knote->source->lock);
         list_node_delete(&knote->source->entries, &knote->source_entry.node);
-        spinlock_unlock(&knote->source->lock, ipl);
+        spinlock_release(&knote->source->lock, ipl);
     }
 
     kqueue_t* queue = knote->queue;
-    ipl_t ipl = spinlock_lock(&queue->lock);
+    ipl_t ipl = spinlock_acquire(&queue->lock);
     if(knote->active) {
         knote->active = false;
         list_node_delete(&queue->active, &knote->active_node);
     }
     list_node_delete(&queue->events, &knote->queue_node);
-    spinlock_unlock(&queue->lock, ipl);
+    spinlock_release(&queue->lock, ipl);
 
     list_node_delete(&knote->file->kq_knotes, &knote->file_node);
 }
@@ -113,14 +113,14 @@ static void kqueue_unlink_event(kqueue_event_t* knote) {
 /// @brief Unlinks and frees a knote, if it is still registered
 /// @note The caller must hold a reference to @p file (which must be @c knote->file)
 static void kqueue_destroy_event(kqueue_event_t* knote, fd_store_file_t* file) {
-    ipl_t ipl = spinlock_lock(&file->kq_lock);
+    ipl_t ipl = spinlock_acquire(&file->kq_lock);
     if(!kqueue_knote_watched_lockless(file, knote)) {
-        spinlock_unlock(&file->kq_lock, ipl);
+        spinlock_release(&file->kq_lock, ipl);
         return;
     }
 
     kqueue_unlink_event(knote);
-    spinlock_unlock(&file->kq_lock, ipl);
+    spinlock_release(&file->kq_lock, ipl);
     heap_free(knote, sizeof(kqueue_event_t));
 }
 
@@ -153,13 +153,13 @@ static void kqueue_knote_activate(kqueue_event_t* knote) {
     kqueue_t* queue = knote->queue;
 
     bool activated = false;
-    ipl_t ipl = spinlock_lock(&queue->lock);
+    ipl_t ipl = spinlock_acquire(&queue->lock);
     if(!knote->active) {
         knote->active = true;
         list_push_back(&queue->active, &knote->active_node);
         activated = true;
     }
-    spinlock_unlock(&queue->lock, ipl);
+    spinlock_release(&queue->lock, ipl);
 
     if(activated) {
         poll_head_notify(&queue->poll_head);
@@ -229,9 +229,9 @@ static bool kqueue_reaches(kqueue_t* start, kqueue_t* target, fd_store_t* store,
         return true;
     }
 
-    ipl_t ipl = spinlock_lock(&start->lock);
+    ipl_t ipl = spinlock_acquire(&start->lock);
     size_t capacity = start->events.count;
-    spinlock_unlock(&start->lock, ipl);
+    spinlock_release(&start->lock, ipl);
 
     if(capacity == 0) {
         return false;
@@ -242,7 +242,7 @@ static bool kqueue_reaches(kqueue_t* start, kqueue_t* target, fd_store_t* store,
         return true;
     }
 
-    ipl = spinlock_lock(&start->lock);
+    ipl = spinlock_acquire(&start->lock);
     size_t total = start->events.count;
     size_t count = 0;
     LIST_FOR_EACH(&start->events, node) {
@@ -252,7 +252,7 @@ static bool kqueue_reaches(kqueue_t* start, kqueue_t* target, fd_store_t* store,
         kqueue_event_t* knote = CONTAINER_OF(node, kqueue_event_t, queue_node);
         idents[count++] = knote->ident;
     }
-    spinlock_unlock(&start->lock, ipl);
+    spinlock_release(&start->lock, ipl);
 
     if(total > capacity) {
         heap_free(idents, capacity * sizeof(uint64_t));
@@ -307,20 +307,20 @@ static int64_t kqueue_change(kqueue_t* queue, fd_store_t* store, const uapi_keve
     }
 
     if((change->flags & UAPI_EV_DELETE) != 0) {
-        ipl_t ipl = spinlock_lock(&file->kq_lock);
-        spinlock_lock_at_dpc_level(&queue->lock);
+        ipl_t ipl = spinlock_acquire(&file->kq_lock);
+        spinlock_acquire_at_dpc_level(&queue->lock);
         kqueue_event_t* knote = kqueue_find_event_lockless(queue, change->ident, change->filter);
-        spinlock_unlock_from_dpc_level(&queue->lock);
+        spinlock_release_from_dpc_level(&queue->lock);
 
         if(knote == nullptr) {
-            spinlock_unlock(&file->kq_lock, ipl);
+            spinlock_release(&file->kq_lock, ipl);
             result = -SYSCALL_ERROR_NOENT;
             goto done;
         }
 
         /// The knote cannot be freed while file->kq_lock is held
         kqueue_unlink_event(knote);
-        spinlock_unlock(&file->kq_lock, ipl);
+        spinlock_release(&file->kq_lock, ipl);
         heap_free(knote, sizeof(kqueue_event_t));
         goto done;
     }
@@ -330,14 +330,14 @@ static int64_t kqueue_change(kqueue_t* queue, fd_store_t* store, const uapi_keve
         kqueue_event_t* knote = nullptr;
         poll_head_t* source = nullptr;
 
-        ipl_t ipl = spinlock_lock(&file->kq_lock);
-        spinlock_lock_at_dpc_level(&queue->lock);
+        ipl_t ipl = spinlock_acquire(&file->kq_lock);
+        spinlock_acquire_at_dpc_level(&queue->lock);
         knote = kqueue_find_event_lockless(queue, change->ident, change->filter);
         if(knote == nullptr) {
             knote = heap_alloc(sizeof(kqueue_event_t));
             if(knote == nullptr) {
-                spinlock_unlock_from_dpc_level(&queue->lock);
-                spinlock_unlock(&file->kq_lock, ipl);
+                spinlock_release_from_dpc_level(&queue->lock);
+                spinlock_release(&file->kq_lock, ipl);
                 result = -SYSCALL_ERROR_NOMEM;
                 goto done;
             }
@@ -367,12 +367,12 @@ static int64_t kqueue_change(kqueue_t* queue, fd_store_t* store, const uapi_keve
         } else {
             kqueue_knote_mark_idle_locked(knote);
         }
-        spinlock_unlock_from_dpc_level(&queue->lock);
+        spinlock_release_from_dpc_level(&queue->lock);
 
         if(source != nullptr) {
             poll_head_register(source, &knote->source_entry);
         }
-        spinlock_unlock(&file->kq_lock, ipl);
+        spinlock_release(&file->kq_lock, ipl);
 
         if(activate) {
             poll_head_notify(&queue->poll_head);
@@ -384,8 +384,8 @@ static int64_t kqueue_change(kqueue_t* queue, fd_store_t* store, const uapi_keve
         bool activate = false;
         kqueue_event_t* knote = nullptr;
 
-        ipl_t ipl = spinlock_lock(&file->kq_lock);
-        spinlock_lock_at_dpc_level(&queue->lock);
+        ipl_t ipl = spinlock_acquire(&file->kq_lock);
+        spinlock_acquire_at_dpc_level(&queue->lock);
         knote = kqueue_find_event_lockless(queue, change->ident, change->filter);
         if(knote == nullptr) {
             result = -SYSCALL_ERROR_NOENT;
@@ -403,8 +403,8 @@ static int64_t kqueue_change(kqueue_t* queue, fd_store_t* store, const uapi_keve
                 kqueue_knote_mark_idle_locked(knote);
             }
         }
-        spinlock_unlock_from_dpc_level(&queue->lock);
-        spinlock_unlock(&file->kq_lock, ipl);
+        spinlock_release_from_dpc_level(&queue->lock);
+        spinlock_release(&file->kq_lock, ipl);
 
         if(activate) {
             poll_head_notify(&queue->poll_head);
@@ -443,7 +443,7 @@ static void kqueue_release_delivered(kqueue_scan_t* scan) {
 static size_t kqueue_collect_ready(kqueue_t* queue, kqueue_ready_t* ready, size_t capacity) {
     size_t count = 0;
 
-    ipl_t ipl = spinlock_lock(&queue->lock);
+    ipl_t ipl = spinlock_acquire(&queue->lock);
     while(count < capacity) {
         list_node_t* node = list_pop_front(&queue->active);
         if(node == nullptr) {
@@ -462,7 +462,7 @@ static size_t kqueue_collect_ready(kqueue_t* queue, kqueue_ready_t* ready, size_
         ready[count].enabled = knote->enabled;
         count++;
     }
-    spinlock_unlock(&queue->lock, ipl);
+    spinlock_release(&queue->lock, ipl);
 
     return count;
 }
@@ -530,31 +530,31 @@ static void kqueue_apply_delivery(kqueue_t* queue, kqueue_scan_t* scan) {
         bool reactivate = false;
 
         /// file->kq_lock pins the knote, so it stays valid for this iteration
-        ipl_t ipl = spinlock_lock(&file->kq_lock);
+        ipl_t ipl = spinlock_acquire(&file->kq_lock);
         if(kqueue_knote_watched_lockless(file, knote)) {
             if(knote->oneshot) {
                 kqueue_unlink_event(knote);
                 destroy = true;
             } else if(knote->clear) {
                 /// EV_CLEAR: only report again after a fresh notification
-                ipl_t ipl = spinlock_lock(&queue->lock);
+                ipl_t ipl = spinlock_acquire(&queue->lock);
                 if(knote->active) {
                     knote->active = false;
                     list_node_delete(&queue->active, &knote->active_node);
                 }
-                spinlock_unlock(&queue->lock, ipl);
+                spinlock_release(&queue->lock, ipl);
             } else {
                 /// Level: stay ready for the next wait until the state goes away
-                ipl_t ipl = spinlock_lock(&queue->lock);
+                ipl_t ipl = spinlock_acquire(&queue->lock);
                 if(!knote->active) {
                     knote->active = true;
                     list_push_back(&queue->active, &knote->active_node);
                 }
-                spinlock_unlock(&queue->lock, ipl);
+                spinlock_release(&queue->lock, ipl);
                 reactivate = true;
             }
         }
-        spinlock_unlock(&file->kq_lock, ipl);
+        spinlock_release(&file->kq_lock, ipl);
 
         if(destroy) {
             heap_free(knote, sizeof(kqueue_event_t));
@@ -580,17 +580,17 @@ kqueue_t* kqueue_create() {
 
 void kqueue_file_closing(fd_store_file_t* file) {
     while(true) {
-        ipl_t ipl = spinlock_lock(&file->kq_lock);
+        ipl_t ipl = spinlock_acquire(&file->kq_lock);
         list_node_t* node = file->kq_knotes.head;
         if(node == nullptr) {
-            spinlock_unlock(&file->kq_lock, ipl);
+            spinlock_release(&file->kq_lock, ipl);
             break;
         }
 
         kqueue_event_t* knote = CONTAINER_OF(node, kqueue_event_t, file_node);
 
         kqueue_unlink_event(knote);
-        spinlock_unlock(&file->kq_lock, ipl);
+        spinlock_release(&file->kq_lock, ipl);
         heap_free(knote, sizeof(kqueue_event_t));
     }
 }
@@ -599,11 +599,11 @@ static void kqueue_release(fd_store_file_t* file) {
     kqueue_t* queue = file->data;
 
     while(true) {
-        ipl_t ipl = spinlock_lock(&queue->lock);
+        ipl_t ipl = spinlock_acquire(&queue->lock);
         list_node_t* node = queue->events.head;
         kqueue_event_t* knote = node != nullptr ? CONTAINER_OF(node, kqueue_event_t, queue_node) : nullptr;
         fd_store_file_t* watched = knote != nullptr ? fd_store_file_get(knote->file) : nullptr;
-        spinlock_unlock(&queue->lock, ipl);
+        spinlock_release(&queue->lock, ipl);
 
         if(knote == nullptr) {
             break;
@@ -631,16 +631,16 @@ static bool kqueue_any_ready(kqueue_t* queue, int depth) {
         return true;
     }
 
-    ipl_t ipl = spinlock_lock(&queue->lock);
+    ipl_t ipl = spinlock_acquire(&queue->lock);
     size_t capacity = queue->events.count;
     if(capacity == 0) {
-        spinlock_unlock(&queue->lock, ipl);
+        spinlock_release(&queue->lock, ipl);
         return false;
     }
 
     kqueue_ready_snapshot_t* snapshots = heap_alloc(capacity * sizeof(kqueue_ready_snapshot_t));
     if(snapshots == nullptr) {
-        spinlock_unlock(&queue->lock, ipl);
+        spinlock_release(&queue->lock, ipl);
         return true;
     }
 
@@ -657,7 +657,7 @@ static bool kqueue_any_ready(kqueue_t* queue, int depth) {
         snapshots[count].active = knote->active;
         count++;
     }
-    spinlock_unlock(&queue->lock, ipl);
+    spinlock_release(&queue->lock, ipl);
 
     bool ready = false;
     for(size_t i = 0; i < count; i++) {

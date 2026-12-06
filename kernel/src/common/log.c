@@ -25,13 +25,13 @@ void log_init() {
 }
 
 bool log_add_sink(const log_sink_t* sink) {
-    ipl_t state = spinlock_noint_lock(&g_log_lock);
+    ipl_t state = spinlock_noint_acquire(&g_log_lock);
     if(g_sink_count >= MAX_LOG_SINKS) {
-        spinlock_noint_unlock(&g_log_lock, state);
+        spinlock_noint_release(&g_log_lock, state);
         return false;
     }
     g_sinks[g_sink_count++] = *sink;
-    spinlock_noint_unlock(&g_log_lock, state);
+    spinlock_noint_release(&g_log_lock, state);
     return true;
 }
 
@@ -119,24 +119,24 @@ void log_print_lockless(log_level_t level, const char* fmt, ...) {
 }
 
 void log_vprint(log_level_t level, const char* fmt, va_list val) {
-    ipl_t state = spinlock_noint_lock(&g_log_lock);
+    ipl_t state = spinlock_noint_acquire(&g_log_lock);
     log_vprint_lockless(level, fmt, val);
-    spinlock_noint_unlock(&g_log_lock, state);
+    spinlock_noint_release(&g_log_lock, state);
 }
 
 void log_print(log_level_t level, const char* fmt, ...) {
     va_list val;
     va_start(val, fmt);
-    ipl_t state = spinlock_noint_lock(&g_log_lock);
+    ipl_t state = spinlock_noint_acquire(&g_log_lock);
     log_vprint_lockless(level, fmt, val);
-    spinlock_noint_unlock(&g_log_lock, state);
+    spinlock_noint_release(&g_log_lock, state);
     va_end(val);
 }
 
 ipl_t log_lock_acquire(void) {
-    return spinlock_noint_lock(&g_log_lock);
+    return spinlock_noint_acquire(&g_log_lock);
 }
 
 void log_lock_release(ipl_t state) {
-    spinlock_noint_unlock(&g_log_lock, state);
+    spinlock_noint_release(&g_log_lock, state);
 }

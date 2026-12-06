@@ -24,17 +24,17 @@ size_t framebuffer_get_count(void) {
 }
 
 framebuffer_t* framebuffer_get(size_t index) {
-    ipl_t state = spinlock_noint_lock(&g_framebuffer_lock);
+    ipl_t state = spinlock_noint_acquire(&g_framebuffer_lock);
 
     LIST_FOR_EACH(&g_framebuffer_list, node) {
         framebuffer_t* framebuffer = CONTAINER_OF(node, framebuffer_t, node);
         if(framebuffer->index == index) {
-            spinlock_noint_unlock(&g_framebuffer_lock, state);
+            spinlock_noint_release(&g_framebuffer_lock, state);
             return framebuffer;
         }
     };
 
-    spinlock_noint_unlock(&g_framebuffer_lock, state);
+    spinlock_noint_release(&g_framebuffer_lock, state);
     return nullptr;
 }
 
@@ -43,9 +43,9 @@ bool framebuffer_get_mode(framebuffer_t* framebuffer, framebuffer_mode_t* mode) 
         return false;
     }
 
-    ipl_t state = spinlock_noint_lock(&g_framebuffer_lock);
+    ipl_t state = spinlock_noint_acquire(&g_framebuffer_lock);
     *mode = framebuffer->mode;
-    spinlock_noint_unlock(&g_framebuffer_lock, state);
+    spinlock_noint_release(&g_framebuffer_lock, state);
     return true;
 }
 

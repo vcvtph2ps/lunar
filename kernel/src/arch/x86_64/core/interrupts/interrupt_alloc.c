@@ -9,33 +9,33 @@ static spinlock_t g_vector_lock = SPINLOCK_INIT;
 #define VECTOR_END 0xEF
 
 bool arch_interrupt_alloc_claim(uint8_t vector) {
-    ipl_t ipl = spinlock_lock(&g_vector_lock);
+    ipl_t ipl = spinlock_acquire(&g_vector_lock);
     if(g_vector_map[vector]) {
-        spinlock_unlock(&g_vector_lock, ipl);
+        spinlock_release(&g_vector_lock, ipl);
         return false;
     }
     g_vector_map[vector] = 1;
-    spinlock_unlock(&g_vector_lock, ipl);
+    spinlock_release(&g_vector_lock, ipl);
     return true;
 }
 
 uint8_t arch_interrupt_alloc_allocate() {
-    ipl_t ipl = spinlock_lock(&g_vector_lock);
+    ipl_t ipl = spinlock_acquire(&g_vector_lock);
 
     for(int v = VECTOR_START; v <= VECTOR_END; ++v) {
         uint8_t vector = v;
         if(!g_vector_map[vector]) {
             g_vector_map[vector] = 1;
-            spinlock_unlock(&g_vector_lock, ipl);
+            spinlock_release(&g_vector_lock, ipl);
             return vector;
         }
     }
-    spinlock_unlock(&g_vector_lock, ipl);
+    spinlock_release(&g_vector_lock, ipl);
     return 0;
 }
 
 void arch_interrupt_alloc_free(uint8_t vector) {
-    ipl_t ipl = spinlock_lock(&g_vector_lock);
+    ipl_t ipl = spinlock_acquire(&g_vector_lock);
     g_vector_map[vector] = 0;
-    spinlock_unlock(&g_vector_lock, ipl);
+    spinlock_release(&g_vector_lock, ipl);
 }

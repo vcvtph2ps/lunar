@@ -55,9 +55,9 @@ bool dpc_queue(dpc_t* item) {
 
     dpc_queue_t* excepted = nullptr;
     if(ATOMIC_COMPARE_EXCHANGE_STRONG(&item->queue, &excepted, &cpu_local->dpc_queue, ATOMIC_ACQ_REL, ATOMIC_ACQUIRE)) {
-        ipl_t state = spinlock_noint_lock(&cpu_local->dpc_queue.queue_lock);
+        ipl_t state = spinlock_noint_acquire(&cpu_local->dpc_queue.queue_lock);
         list_push(&cpu_local->dpc_queue.queue, &item->list_node);
-        spinlock_noint_unlock(&cpu_local->dpc_queue.queue_lock, state);
+        spinlock_noint_release(&cpu_local->dpc_queue.queue_lock, state);
     }
 
     ipl_lower(ipl);
@@ -78,9 +78,9 @@ void dpc_process() {
     local->ipl.in_dpc = true;
 
     while(local->dpc_queue.queue.count != 0) {
-        ipl_t state = spinlock_noint_lock(&local->dpc_queue.queue_lock);
+        ipl_t state = spinlock_noint_acquire(&local->dpc_queue.queue_lock);
         dpc_t* dpc = CONTAINER_OF(list_pop_front(&local->dpc_queue.queue), dpc_t, list_node);
-        spinlock_noint_unlock(&local->dpc_queue.queue_lock, state);
+        spinlock_noint_release(&local->dpc_queue.queue_lock, state);
 
         dpc_function_t fn = ATOMIC_LOAD(&dpc->fn, ATOMIC_ACQUIRE);
         void* data = ATOMIC_LOAD(&dpc->data, ATOMIC_ACQUIRE);

@@ -36,12 +36,12 @@ vma_address_space_t* g_vmk_global_address_space = &g_vmk_address_space;
 
 static ipl_t vmk_lock(vma_address_space_t* address_space) {
     (void) address_space;
-    return spinlock_lock(&g_vmk_address_space_lock);
+    return spinlock_acquire(&g_vmk_address_space_lock);
 }
 
 static void vmk_unlock(vma_address_space_t* address_space, ipl_t ipl) {
     (void) address_space;
-    spinlock_unlock(&g_vmk_address_space_lock, ipl);
+    spinlock_release(&g_vmk_address_space_lock, ipl);
 }
 
 static bool vmk_is_locked(vma_address_space_t* address_space) {
@@ -61,10 +61,10 @@ static vma_region_t* vmk_allocate_region() {
     ipl_t ipl = ipl_raise(IPL_DISPATCH);
     bool lock_already_held = spinlock_is_held_by_self(&g_vmk_address_space_lock);
     if(!lock_already_held)
-        spinlock_lock_at_dpc_level(&g_vmk_address_space_lock);
-    spinlock_lock_at_dpc_level(&g_region_cache_lock);
+        spinlock_acquire_at_dpc_level(&g_vmk_address_space_lock);
+    spinlock_acquire_at_dpc_level(&g_region_cache_lock);
     if(g_region_cache.count == 0) {
-        spinlock_unlock_from_dpc_level(&g_region_cache_lock);
+        spinlock_release_from_dpc_level(&g_region_cache_lock);
 
         phys_addr_t page = pmm_alloc_page(PMM_FLAG_ZERO | PMM_FLAG_PANIC);
 
@@ -88,22 +88,22 @@ static vma_region_t* vmk_allocate_region() {
 
         vma_region_insert(&g_vmk_address_space, &region[0]);
 
-        spinlock_lock_at_dpc_level(&g_region_cache_lock);
+        spinlock_acquire_at_dpc_level(&g_region_cache_lock);
         for(unsigned int i = 1; i < PAGE_SIZE_DEFAULT / sizeof(vma_region_t); i++) list_push(&g_region_cache, &region[i].region_cache_node);
     }
 
     list_node_t* node = list_pop(&g_region_cache);
-    spinlock_unlock_from_dpc_level(&g_region_cache_lock);
+    spinlock_release_from_dpc_level(&g_region_cache_lock);
     if(!lock_already_held)
-        spinlock_unlock_from_dpc_level(&g_vmk_address_space_lock);
+        spinlock_release_from_dpc_level(&g_vmk_address_space_lock);
     ipl_lower(ipl);
     return CONTAINER_OF(node, vma_region_t, region_cache_node);
 }
 
 static void vmk_free_region(vma_region_t* region) {
-    ipl_t ipl = spinlock_lock(&g_region_cache_lock);
+    ipl_t ipl = spinlock_acquire(&g_region_cache_lock);
     list_push(&g_region_cache, &region->region_cache_node);
-    spinlock_unlock(&g_region_cache_lock, ipl);
+    spinlock_release(&g_region_cache_lock, ipl);
 }
 
 void vmk_init() {

@@ -26,12 +26,12 @@ static void sched_thread_retire(thread_t* thread) {
     /// A dying thread can still be sitting in a run queue, @see sched_thread_kill. It has to come back out of it here
     scheduler_t* sched = ATOMIC_LOAD(&thread->sched.owner, ATOMIC_RELAXED);
     if(sched != nullptr) {
-        ipl_t ipl = spinlock_lock(&sched->lock);
+        ipl_t ipl = spinlock_acquire(&sched->lock);
         if(ATOMIC_LOAD(&thread->sched.in_run_queue, ATOMIC_RELAXED)) {
             list_node_delete(&sched->run_queue, &thread->sched.run_queue_node);
             ATOMIC_STORE(&thread->sched.in_run_queue, false, ATOMIC_RELAXED);
         }
-        spinlock_unlock(&sched->lock, ipl);
+        spinlock_release(&sched->lock, ipl);
     }
 
     ATOMIC_STORE(&thread->sched.state, THREAD_STATE_TERMINATED, ATOMIC_RELEASE);
@@ -40,7 +40,7 @@ static void sched_thread_retire(thread_t* thread) {
 
 static thread_t* sched_next_thread(scheduler_t* sched) {
     while(true) {
-        ipl_t ipl = spinlock_lock(&sched->lock);
+        ipl_t ipl = spinlock_acquire(&sched->lock);
         list_node_t* node = list_pop(&sched->run_queue);
         thread_t* next = node != nullptr ? CONTAINER_OF(node, thread_t, sched.run_queue_node) : nullptr;
 
@@ -48,7 +48,7 @@ static thread_t* sched_next_thread(scheduler_t* sched) {
         if(next != nullptr) {
             ATOMIC_STORE(&next->sched.in_run_queue, false, ATOMIC_RELAXED);
         }
-        spinlock_unlock(&sched->lock, ipl);
+        spinlock_release(&sched->lock, ipl);
 
         if(next == nullptr) {
             return nullptr;
@@ -68,15 +68,15 @@ static thread_t* sched_next_thread(scheduler_t* sched) {
 
 void sched_thread_schedule(thread_t* thread) {
     scheduler_t* sched = ATOMIC_LOAD(&thread->sched.owner, ATOMIC_RELAXED);
-    ipl_t ipl = spinlock_lock(&sched->lock);
+    ipl_t ipl = spinlock_acquire(&sched->lock);
 
     thread_state_t state = ATOMIC_LOAD(&thread->sched.state, ATOMIC_ACQUIRE);
     switch(state) {
         case THREAD_STATE_DYING:      [[fallthrough]];
-        case THREAD_STATE_TERMINATED: spinlock_unlock(&sched->lock, ipl); return;
+        case THREAD_STATE_TERMINATED: spinlock_release(&sched->lock, ipl); return;
 
         case THREAD_STATE_RUNNING:         [[fallthrough]];
-        case THREAD_STATE_WAITING_ABORTED: spinlock_unlock(&sched->lock, ipl); return;
+        case THREAD_STATE_WAITING_ABORTED: spinlock_release(&sched->lock, ipl); return;
 
         case THREAD_STATE_READY:               [[fallthrough]];
         case THREAD_STATE_WAITING_IN_PROGRESS: [[fallthrough]];
@@ -84,27 +84,27 @@ void sched_thread_schedule(thread_t* thread) {
     }
 
     if(ATOMIC_XCHG(&thread->sched.in_run_queue, true, ATOMIC_ACQ_REL)) {
-        spinlock_unlock(&sched->lock, ipl);
+        spinlock_release(&sched->lock, ipl);
         return;
     }
 
     list_push_back(&sched->run_queue, &thread->sched.run_queue_node);
-    spinlock_unlock(&sched->lock, ipl);
+    spinlock_release(&sched->lock, ipl);
 }
 
 /// @brief Puts a thread that is on its way out back onto the run queue, so that it gets to run
 /// one last time and can tear down whatever it was blocked on. @see sched_thread_kill
 static void sched_thread_schedule_dying(thread_t* thread) {
     scheduler_t* sched = ATOMIC_LOAD(&thread->sched.owner, ATOMIC_RELAXED);
-    ipl_t ipl = spinlock_lock(&sched->lock);
+    ipl_t ipl = spinlock_acquire(&sched->lock);
 
     if(ATOMIC_XCHG(&thread->sched.in_run_queue, true, ATOMIC_ACQ_REL)) {
-        spinlock_unlock(&sched->lock, ipl);
+        spinlock_release(&sched->lock, ipl);
         return;
     }
 
     list_push_back(&sched->run_queue, &thread->sched.run_queue_node);
-    spinlock_unlock(&sched->lock, ipl);
+    spinlock_release(&sched->lock, ipl);
 }
 
 void sched_thread_kill(thread_t* thread) {
@@ -229,19 +229,19 @@ void sched_yield_internal(thread_state_t yield_state) {
 
     if(wait_cleanup) {
         assert(current->sched.wait_entry != nullptr);
-        ipl_t ipl = spinlock_lock(&current->sched.wait_entry->lock);
+        ipl_t ipl = spinlock_acquire(&current->sched.wait_entry->lock);
         while(true) {
             list_node_t* node = list_pop(&current->sched.wait_entry->wait_blocks_list);
             if(node == nullptr) {
                 break;
             }
             wait_block_t* wb = CONTAINER_OF(node, wait_block_t, thread_node);
-            ipl_t ipl = spinlock_lock(&wb->obj->lock);
+            ipl_t ipl = spinlock_acquire(&wb->obj->lock);
             list_node_delete(&wb->obj->wait_blocks, &wb->wait_object_node);
-            spinlock_unlock(&wb->obj->lock, ipl);
+            spinlock_release(&wb->obj->lock, ipl);
             heap_free(wb, sizeof(wait_block_t));
         }
-        spinlock_unlock(&current->sched.wait_entry->lock, ipl);
+        spinlock_release(&current->sched.wait_entry->lock, ipl);
     }
 
     sched_arch_reset_preempt_timer();
@@ -252,7 +252,6 @@ void sched_yield_internal(thread_state_t yield_state) {
 void sched_yield() {
     // @todo: figure out a cleaner way to do this, because this sucks
     assert(ipl_read() == IPL_PASSIVE);
-
     sched_yield_internal(THREAD_STATE_READY);
 }
 

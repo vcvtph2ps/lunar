@@ -11,11 +11,11 @@
     return !ATOMIC_XCHG(lock, 1, ATOMIC_ACQUIRE);
 }
 
-static inline void spinlock_unlock_raw(ATOMIC_PARAM uint32_t* lock) {
+static inline void spinlock_release_raw(ATOMIC_PARAM uint32_t* lock) {
     ATOMIC_STORE(lock, 0, ATOMIC_RELEASE);
 }
 
-static inline void spinlock_lock_raw(ATOMIC_PARAM uint32_t* lock) {
+static inline void spinlock_acquire_raw(ATOMIC_PARAM uint32_t* lock) {
     while(true) {
         if(spinlock_try_lock(lock))
             return;
@@ -38,44 +38,44 @@ static inline void spinlock_lock_raw(ATOMIC_PARAM uint32_t* lock) {
         ATOMIC_STORE(&(lock)->owner, SPINLOCK_OWNER_NONE, ATOMIC_RELAXED);                   \
     } while(0)
 
-ipl_t spinlock_lock(spinlock_t* lock) {
+ipl_t spinlock_acquire(spinlock_t* lock) {
     assert(ipl_read() < IPL_DEVICE && "spinlock_t cannot be used from interrupt context");
 
     ipl_t saved = ipl_raise(IPL_DISPATCH);
-    spinlock_lock_raw(&lock->lock);
+    spinlock_acquire_raw(&lock->lock);
     SPINLOCK_MARK_ACQUIRED(lock);
     return saved;
 }
 
-void spinlock_unlock(spinlock_t* lock, ipl_t ipl) {
+void spinlock_release(spinlock_t* lock, ipl_t ipl) {
     assert(ipl < IPL_DEVICE && "spinlock_t cannot be used from interrupt context");
 
     SPINLOCK_MARK_RELEASED(lock);
-    spinlock_unlock_raw(&lock->lock);
+    spinlock_release_raw(&lock->lock);
     ipl_lower(ipl);
 }
 
-void spinlock_lock_at_dpc_level(spinlock_t* lock) {
+void spinlock_acquire_at_dpc_level(spinlock_t* lock) {
     assert(ipl_read() == IPL_DISPATCH && "at dpc level spinlock_t functions cannot be used outside of IPL_DISPATCH");
-    spinlock_lock_raw(&lock->lock);
+    spinlock_acquire_raw(&lock->lock);
     SPINLOCK_MARK_ACQUIRED(lock);
 }
 
-void spinlock_unlock_from_dpc_level(spinlock_t* lock) {
+void spinlock_release_from_dpc_level(spinlock_t* lock) {
     assert(ipl_read() == IPL_DISPATCH && "at dpc level spinlock_t functions cannot be used outside of IPL_DISPATCH");
     SPINLOCK_MARK_RELEASED(lock);
-    spinlock_unlock_raw(&lock->lock);
+    spinlock_release_raw(&lock->lock);
 }
 
-[[nodiscard]] ipl_t spinlock_noint_lock(spinlock_no_int_t* lock) {
+[[nodiscard]] ipl_t spinlock_noint_acquire(spinlock_no_int_t* lock) {
     ipl_t saved = ipl_raise(IPL_HIGH_LEVEL);
-    spinlock_lock_raw(&lock->lock);
+    spinlock_acquire_raw(&lock->lock);
     SPINLOCK_MARK_ACQUIRED(lock);
     return saved;
 }
 
-void spinlock_noint_unlock(spinlock_no_int_t* lock, ipl_t ipl) {
+void spinlock_noint_release(spinlock_no_int_t* lock, ipl_t ipl) {
     SPINLOCK_MARK_RELEASED(lock);
-    spinlock_unlock_raw(&lock->lock);
+    spinlock_release_raw(&lock->lock);
     ipl_lower(ipl);
 }

@@ -595,7 +595,7 @@ void vma_unmap_file_range(vfs_page_cache_object_t* object, size_t offset) {
         return;
     }
 
-    ipl_t ipl = spinlock_lock(&g_process_list_lock);
+    ipl_t ipl = spinlock_acquire(&g_process_list_lock);
     LIST_FOR_EACH(&g_process_list, node) {
         process_t* process = CONTAINER_OF(node, process_t, list_node_global);
         process_t* ref = process_try_ref(process);
@@ -615,7 +615,7 @@ void vma_unmap_file_range(vfs_page_cache_object_t* object, size_t offset) {
 
         processes[count++] = ref;
     }
-    spinlock_unlock(&g_process_list_lock, ipl);
+    spinlock_release(&g_process_list_lock, ipl);
 
     for(size_t i = 0; i < count; i++) {
         unmap_object_in_address_space(processes[i]->address_space, object, offset);

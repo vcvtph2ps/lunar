@@ -17,19 +17,19 @@ void sched_wait_single(wait_obj_t* obj, uint64_t timeout_ms) {
 
 static void sched_wait_abort() {
     thread_t* thread = sched_arch_thread_current();
-    ipl_t ipl = spinlock_lock(&thread->sched.wait_entry->lock);
+    ipl_t ipl = spinlock_acquire(&thread->sched.wait_entry->lock);
     while(true) {
         list_node_t* node = list_pop(&thread->sched.wait_entry->wait_blocks_list);
         if(node == nullptr) {
             break;
         }
         wait_block_t* wb = CONTAINER_OF(node, wait_block_t, thread_node);
-        spinlock_lock_at_dpc_level(&wb->obj->lock);
+        spinlock_acquire_at_dpc_level(&wb->obj->lock);
         list_node_delete(&wb->obj->wait_blocks, &wb->wait_object_node);
-        spinlock_unlock_from_dpc_level(&wb->obj->lock);
+        spinlock_release_from_dpc_level(&wb->obj->lock);
         heap_free(wb, sizeof(wait_block_t));
     }
-    spinlock_unlock(&thread->sched.wait_entry->lock, ipl);
+    spinlock_release(&thread->sched.wait_entry->lock, ipl);
     thread->sched.wait_entry = nullptr;
 }
 
@@ -62,10 +62,10 @@ static bool sched_wait_any(wait_obj_t** objects, size_t count) {
     for(size_t i = 0; i < count; i++) {
         wait_obj_t* obj = objects[i];
 
-        ipl_t ipl = spinlock_lock(&obj->lock);
+        ipl_t ipl = spinlock_acquire(&obj->lock);
 
         if(wait_obj_try_consume(obj)) {
-            spinlock_unlock(&obj->lock, ipl);
+            spinlock_release(&obj->lock, ipl);
             return true;
         }
 
@@ -74,13 +74,13 @@ static bool sched_wait_any(wait_obj_t** objects, size_t count) {
         wb->entry = thread->sched.wait_entry;
         ATOMIC_STORE(&wb->signaled, false, ATOMIC_RELAXED);
 
-        spinlock_lock_at_dpc_level(&thread->sched.wait_entry->lock);
+        spinlock_acquire_at_dpc_level(&thread->sched.wait_entry->lock);
         list_push_back(&thread->sched.wait_entry->wait_blocks_list, &wb->thread_node);
-        spinlock_unlock_from_dpc_level(&thread->sched.wait_entry->lock);
+        spinlock_release_from_dpc_level(&thread->sched.wait_entry->lock);
 
         list_push_back(&obj->wait_blocks, &wb->wait_object_node);
 
-        spinlock_unlock(&obj->lock, ipl);
+        spinlock_release(&obj->lock, ipl);
     }
     return false;
 }
@@ -111,7 +111,7 @@ static bool sched_wait_all(wait_obj_t** objects, size_t count) {
     /// Lock every object
     for(size_t i = 0; i < count; i++) {
         wait_obj_t* obj = objects[i];
-        spinlock_lock_at_dpc_level(&obj->lock);
+        spinlock_acquire_at_dpc_level(&obj->lock);
     }
 
     /// Look at every object, if all are signaled we can skip wait blocks and consume
@@ -135,9 +135,9 @@ static bool sched_wait_all(wait_obj_t** objects, size_t count) {
             wb->entry = thread->sched.wait_entry;
             ATOMIC_STORE(&wb->signaled, false, ATOMIC_RELAXED);
 
-            spinlock_lock_at_dpc_level(&thread->sched.wait_entry->lock);
+            spinlock_acquire_at_dpc_level(&thread->sched.wait_entry->lock);
             list_push_back(&thread->sched.wait_entry->wait_blocks_list, &wb->thread_node);
-            spinlock_unlock_from_dpc_level(&thread->sched.wait_entry->lock);
+            spinlock_release_from_dpc_level(&thread->sched.wait_entry->lock);
 
             list_push_back(&obj->wait_blocks, &wb->wait_object_node);
         }
@@ -146,7 +146,7 @@ static bool sched_wait_all(wait_obj_t** objects, size_t count) {
     /// Unlock every object
     for(size_t i = 0; i < count; i++) {
         wait_obj_t* obj = objects[i];
-        spinlock_unlock_from_dpc_level(&obj->lock);
+        spinlock_release_from_dpc_level(&obj->lock);
     }
 
     ipl_lower(ipl);
@@ -156,10 +156,10 @@ static bool sched_wait_all(wait_obj_t** objects, size_t count) {
 static bool sched_wait_on_timer(timer_wait_t* timer) {
     thread_t* thread = sched_arch_thread_current();
 
-    ipl_t ipl = spinlock_lock(&timer->obj.lock);
+    ipl_t ipl = spinlock_acquire(&timer->obj.lock);
 
     if(wait_obj_try_consume(&timer->obj)) {
-        spinlock_unlock(&timer->obj.lock, ipl);
+        spinlock_release(&timer->obj.lock, ipl);
         return true;
     }
 
@@ -168,13 +168,13 @@ static bool sched_wait_on_timer(timer_wait_t* timer) {
     wb->entry = thread->sched.wait_entry;
     ATOMIC_STORE(&wb->signaled, false, ATOMIC_RELAXED);
 
-    spinlock_lock_at_dpc_level(&thread->sched.wait_entry->lock);
+    spinlock_acquire_at_dpc_level(&thread->sched.wait_entry->lock);
     list_push_back(&thread->sched.wait_entry->wait_blocks_list, &wb->thread_node);
-    spinlock_unlock_from_dpc_level(&thread->sched.wait_entry->lock);
+    spinlock_release_from_dpc_level(&thread->sched.wait_entry->lock);
 
     list_push_back(&timer->obj.wait_blocks, &wb->wait_object_node);
 
-    spinlock_unlock(&timer->obj.lock, ipl);
+    spinlock_release(&timer->obj.lock, ipl);
     return false;
 }
 

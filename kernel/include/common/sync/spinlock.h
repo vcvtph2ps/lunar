@@ -39,32 +39,32 @@ typedef struct {
 /**
  * @brief Acquires a spinlock and raises the IPL to at least IPL_DISPATCH
  */
-[[nodiscard]] ipl_t spinlock_lock(spinlock_t* lock);
+[[nodiscard]] ipl_t spinlock_acquire(spinlock_t* lock);
 
 /**
  * @brief Releases a spinlock and restores the IPL to @p ipl
  */
-void spinlock_unlock(spinlock_t* lock, ipl_t ipl);
+void spinlock_release(spinlock_t* lock, ipl_t ipl);
 
 /**
  * @brief Acquires a spinlock
  * @note Required to be called at or above IPL_DISPATCH
  */
-void spinlock_lock_at_dpc_level(spinlock_t* lock);
+void spinlock_acquire_at_dpc_level(spinlock_t* lock);
 
 /**
  * @brief Releases a spinlock
  * @note Required to be called at or above IPL_DISPATCH
  */
-void spinlock_unlock_from_dpc_level(spinlock_t* lock);
+void spinlock_release_from_dpc_level(spinlock_t* lock);
 
 /**
  * @brief Acquires a spinlock and raises the IPL to IPL_HIGH_LEVEL
  * @return The IPL in effect before the lock was acquired
  */
-[[nodiscard]] ipl_t spinlock_noint_lock(spinlock_no_int_t* lock);
+[[nodiscard]] ipl_t spinlock_noint_acquire(spinlock_no_int_t* lock);
 
 /**
  * @brief Releases a spinlock and restores the IPL to @p ipl
  */
-void spinlock_noint_unlock(spinlock_no_int_t* lock, ipl_t ipl);
+void spinlock_noint_release(spinlock_no_int_t* lock, ipl_t ipl);

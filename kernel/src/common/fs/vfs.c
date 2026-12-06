@@ -134,7 +134,7 @@ vfs_result_t vfs_mount(const vfs_ops_t* ops, const vfs_path_t* mount_point, void
     vfs->ops = ops;
     vfs->private_data = private_data;
 
-    ipl_t ipl = spinlock_lock(&g_vfs_list_lock);
+    ipl_t ipl = spinlock_acquire(&g_vfs_list_lock);
     if(g_vfs_list.count == 0) {
         assert(mount_point == nullptr);
 
@@ -142,15 +142,15 @@ vfs_result_t vfs_mount(const vfs_ops_t* ops, const vfs_path_t* mount_point, void
         vfs_result_t res = vfs->ops->mount(vfs);
         if(res != VFS_RESULT_OK) {
             heap_free(vfs, sizeof(vfs_t));
-            spinlock_unlock(&g_vfs_list_lock, ipl);
+            spinlock_release(&g_vfs_list_lock, ipl);
             return res;
         }
 
         list_push_back(&g_vfs_list, &vfs->global_list_node);
-        spinlock_unlock(&g_vfs_list_lock, ipl);
+        spinlock_release(&g_vfs_list_lock, ipl);
         return VFS_RESULT_OK;
     }
-    spinlock_unlock(&g_vfs_list_lock, ipl);
+    spinlock_release(&g_vfs_list_lock, ipl);
 
     vfs_dentry_t* dentry;
     vfs_result_t res = vfs_lookup_dentry(mount_point, true, &dentry);
@@ -180,9 +180,9 @@ vfs_result_t vfs_mount(const vfs_ops_t* ops, const vfs_path_t* mount_point, void
     vfs->ops->mount(vfs);
     lock_release(&dentry->lock);
 
-    ipl = spinlock_lock(&g_vfs_list_lock);
+    ipl = spinlock_acquire(&g_vfs_list_lock);
     list_push_back(&g_vfs_list, &vfs->global_list_node);
-    spinlock_unlock(&g_vfs_list_lock, ipl);
+    spinlock_release(&g_vfs_list_lock, ipl);
     return VFS_RESULT_OK;
 }
 
@@ -192,13 +192,13 @@ vfs_result_t vfs_unmount(const vfs_path_t* path) {
 }
 
 vfs_result_t vfs_root_node(vfs_node_t** out_root_node) {
-    ipl_t ipl = spinlock_lock(&g_vfs_list_lock);
+    ipl_t ipl = spinlock_acquire(&g_vfs_list_lock);
     if(g_vfs_list.count == 0) {
-        spinlock_unlock(&g_vfs_list_lock, ipl);
+        spinlock_release(&g_vfs_list_lock, ipl);
         return VFS_RESULT_ERR_NOT_FOUND;
     }
     vfs_t* root_vfs = CONTAINER_OF(g_vfs_list.head, vfs_t, global_list_node);
-    spinlock_unlock(&g_vfs_list_lock, ipl);
+    spinlock_release(&g_vfs_list_lock, ipl);
 
     vfs_node_t* root_node;
     vfs_result_t res = root_vfs->ops->get_root_node(root_vfs, &root_node);

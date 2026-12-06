@@ -9,12 +9,12 @@ static spinlock_t g_ptm_kernel_lock = SPINLOCK_INIT;
 
 static ipl_t ptm_kernel_lock(vma_ptm_t* ptm) {
     (void) ptm;
-    return spinlock_lock(&g_ptm_kernel_lock);
+    return spinlock_acquire(&g_ptm_kernel_lock);
 }
 
 static void ptm_kernel_unlock(vma_ptm_t* ptm, ipl_t ipl) {
     (void) ptm;
-    spinlock_unlock(&g_ptm_kernel_lock, ipl);
+    spinlock_release(&g_ptm_kernel_lock, ipl);
 }
 
 static bool ptm_kernel_is_locked(vma_ptm_t* ptm) {

@@ -24,7 +24,7 @@ timer_wait_t* timer_wait_create_ns(time_source_t source, uint64_t nsec) {
     timer->deadline_ns = timer->started_ns + nsec;
     ATOMIC_STORE(&timer->pending, true, ATOMIC_RELEASE);
 
-    ipl_t ipl = spinlock_lock(&g_timer_wait_lock);
+    ipl_t ipl = spinlock_acquire(&g_timer_wait_lock);
     bool inserted = false;
     LIST_FOR_EACH(&g_timer_waits, node) {
         timer_wait_t* current = CONTAINER_OF(node, timer_wait_t, list_node);
@@ -37,16 +37,16 @@ timer_wait_t* timer_wait_create_ns(time_source_t source, uint64_t nsec) {
     if(!inserted) {
         list_push_back(&g_timer_waits, &timer->list_node);
     }
-    spinlock_unlock(&g_timer_wait_lock, ipl);
+    spinlock_release(&g_timer_wait_lock, ipl);
 
     return timer;
 }
 
 void timer_wait_free(timer_wait_t* timer) {
     if(ATOMIC_XCHG(&timer->pending, false, ATOMIC_ACQ_REL)) {
-        ipl_t ipl = spinlock_lock(&g_timer_wait_lock);
+        ipl_t ipl = spinlock_acquire(&g_timer_wait_lock);
         list_node_delete(&g_timer_waits, &timer->list_node);
-        spinlock_unlock(&g_timer_wait_lock, ipl);
+        spinlock_release(&g_timer_wait_lock, ipl);
     }
     heap_free(timer, sizeof(timer_wait_t));
 }
@@ -55,7 +55,7 @@ void timer_wait_check() {
     while(true) {
         timer_wait_t* timer = nullptr;
 
-        ipl_t ipl = spinlock_lock(&g_timer_wait_lock);
+        ipl_t ipl = spinlock_acquire(&g_timer_wait_lock);
         list_node_t* node = g_timer_waits.head;
         if(node != nullptr) {
             timer_wait_t* head = CONTAINER_OF(node, timer_wait_t, list_node);
@@ -69,7 +69,7 @@ void timer_wait_check() {
             wait_obj_signal(&timer->obj, 1);
         }
 
-        spinlock_unlock(&g_timer_wait_lock, ipl);
+        spinlock_release(&g_timer_wait_lock, ipl);
 
         if(timer == nullptr) {
             return;

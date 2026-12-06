@@ -137,7 +137,7 @@ page_cache_page_t* page_cache_get(vfs_page_cache_object_t* object, uint64_t inde
     uintptr_t spare_physical = 0;
 
     for(;;) {
-        ipl_t ipl = spinlock_lock(&g_page_cache_lock);
+        ipl_t ipl = spinlock_acquire(&g_page_cache_lock);
 
         page_cache_page_t* page = page_cache_find_locked(object, index);
         if(page != nullptr) {
@@ -145,26 +145,26 @@ page_cache_page_t* page_cache_get(vfs_page_cache_object_t* object, uint64_t inde
             if(state == PAGE_CACHE_PAGE_READY) {
                 ATOMIC_LOAD_ADD(&page->pins, 1, ATOMIC_ACQ_REL);
                 page_cache_lru_remove_locked(page);
-                spinlock_unlock(&g_page_cache_lock, ipl);
+                spinlock_release(&g_page_cache_lock, ipl);
                 release_spare(spare_page, spare_physical);
                 return page;
             }
 
             if(state == PAGE_CACHE_PAGE_FAILED) {
-                spinlock_unlock(&g_page_cache_lock, ipl);
+                spinlock_release(&g_page_cache_lock, ipl);
                 release_spare(spare_page, spare_physical);
                 return nullptr;
             }
 
             /// The page exists but is currently unreadable, wait for it to become ready
-            spinlock_unlock(&g_page_cache_lock, ipl);
+            spinlock_release(&g_page_cache_lock, ipl);
             arch_spin_hint();
             continue;
         }
 
         /// The page is absent, we allocate the backing storage outside the lock to avoid nesting allocator locks beneath the page cache lock
         if(spare_page == nullptr) {
-            spinlock_unlock(&g_page_cache_lock, ipl);
+            spinlock_release(&g_page_cache_lock, ipl);
 
             spare_page = heap_alloc(sizeof(page_cache_page_t));
             spare_physical = pmm_alloc_page(PMM_FLAG_NONE);
@@ -190,11 +190,11 @@ page_cache_page_t* page_cache_get(vfs_page_cache_object_t* object, uint64_t inde
 
         spare_page = nullptr;
         spare_physical = 0;
-        spinlock_unlock(&g_page_cache_lock, ipl);
+        spinlock_release(&g_page_cache_lock, ipl);
 
         bool success = object->fill(object->context, index, PTM_TO_HHDM(page->physical));
 
-        ipl = spinlock_lock(&g_page_cache_lock);
+        ipl = spinlock_acquire(&g_page_cache_lock);
         if(success) {
             ATOMIC_STORE(&page->state, PAGE_CACHE_PAGE_READY, ATOMIC_RELEASE);
             /// we must hold a reference on behalf of the caller
@@ -206,7 +206,7 @@ page_cache_page_t* page_cache_get(vfs_page_cache_object_t* object, uint64_t inde
             page_cache_lru_remove_locked(page);
             ATOMIC_LOAD_SUB(&g_page_cache_page_count, 1, ATOMIC_RELAXED);
         }
-        spinlock_unlock(&g_page_cache_lock, ipl);
+        spinlock_release(&g_page_cache_lock, ipl);
 
         if(success)
             return page;
@@ -221,22 +221,22 @@ void page_cache_put(page_cache_page_t* page) {
     if(page == nullptr)
         return;
 
-    ipl_t ipl = spinlock_lock(&g_page_cache_lock);
+    ipl_t ipl = spinlock_acquire(&g_page_cache_lock);
     uint32_t previous = ATOMIC_LOAD_SUB(&page->pins, 1, ATOMIC_ACQ_REL);
     assert(previous > 0);
     if(previous == 1 && ATOMIC_LOAD(&page->state, ATOMIC_ACQUIRE) == PAGE_CACHE_PAGE_READY) {
         page_cache_lru_push_locked(page);
     }
-    spinlock_unlock(&g_page_cache_lock, ipl);
+    spinlock_release(&g_page_cache_lock, ipl);
 }
 
 page_cache_page_t* page_cache_peek(vfs_page_cache_object_t* object, uint64_t index) {
     if(object == nullptr)
         return nullptr;
 
-    ipl_t ipl = spinlock_lock(&g_page_cache_lock);
+    ipl_t ipl = spinlock_acquire(&g_page_cache_lock);
     page_cache_page_t* page = page_cache_find_locked(object, index);
-    spinlock_unlock(&g_page_cache_lock, ipl);
+    spinlock_release(&g_page_cache_lock, ipl);
     return page;
 }
 
@@ -244,9 +244,9 @@ void page_cache_mark_dirty(page_cache_page_t* page) {
     if(page == nullptr)
         return;
 
-    ipl_t ipl = spinlock_lock(&g_page_cache_lock);
+    ipl_t ipl = spinlock_acquire(&g_page_cache_lock);
     ATOMIC_STORE(&page->dirty, true, ATOMIC_RELEASE);
-    spinlock_unlock(&g_page_cache_lock, ipl);
+    spinlock_release(&g_page_cache_lock, ipl);
 }
 
 bool page_cache_write(vfs_page_cache_object_t* object, uint64_t index, const void* src, size_t offset, size_t count) {
@@ -259,9 +259,9 @@ bool page_cache_write(vfs_page_cache_object_t* object, uint64_t index, const voi
 
     memory_copy((uint8_t*) PTM_TO_HHDM(page->physical) + offset, src, count);
 
-    ipl_t ipl = spinlock_lock(&g_page_cache_lock);
+    ipl_t ipl = spinlock_acquire(&g_page_cache_lock);
     ATOMIC_STORE(&page->dirty, true, ATOMIC_RELEASE);
-    spinlock_unlock(&g_page_cache_lock, ipl);
+    spinlock_release(&g_page_cache_lock, ipl);
 
     page_cache_put(page);
     return true;
@@ -273,7 +273,7 @@ size_t page_cache_writeback(vfs_page_cache_object_t* object) {
 
     size_t written = 0;
 
-    ipl_t ipl = spinlock_lock(&g_page_cache_lock);
+    ipl_t ipl = spinlock_acquire(&g_page_cache_lock);
     for(hashmap_node_t* node = hashmap_find_first(&g_page_cache); node != nullptr; node = hashmap_find_next(&g_page_cache, node)) {
         page_cache_page_t* page = CONTAINER_OF(node, page_cache_page_t, hash_node);
         if(page->object != object)
@@ -290,7 +290,7 @@ size_t page_cache_writeback(vfs_page_cache_object_t* object) {
         page_cache_writeback_page_locked(page);
         written++;
     }
-    spinlock_unlock(&g_page_cache_lock, ipl);
+    spinlock_release(&g_page_cache_lock, ipl);
 
     return written;
 }
@@ -307,7 +307,7 @@ size_t page_cache_reclaim(size_t target_pages) {
         page_cache_page_t* batch[PAGE_CACHE_RECLAIM_BATCH];
         size_t batch_count = 0;
 
-        ipl_t ipl = spinlock_lock(&g_page_cache_lock);
+        ipl_t ipl = spinlock_acquire(&g_page_cache_lock);
 
         size_t budget = g_page_cache_lru.count;
         while(evicted + batch_count < target_pages && budget > 0 && g_page_cache_lru.count > 0 && batch_count < PAGE_CACHE_RECLAIM_BATCH) {
@@ -332,7 +332,7 @@ size_t page_cache_reclaim(size_t target_pages) {
             batch[batch_count++] = page;
         }
 
-        spinlock_unlock(&g_page_cache_lock, ipl);
+        spinlock_release(&g_page_cache_lock, ipl);
 
         for(size_t i = 0; i < batch_count; i++) {
             pmm_free_page(batch[i]->physical);
@@ -351,11 +351,11 @@ bool page_cache_mark_unreadable(vfs_page_cache_object_t* object, uint64_t index)
     if(object == nullptr)
         return false;
 
-    ipl_t ipl = spinlock_lock(&g_page_cache_lock);
+    ipl_t ipl = spinlock_acquire(&g_page_cache_lock);
 
     page_cache_page_t* page = page_cache_find_locked(object, index);
     if(page == nullptr) {
-        spinlock_unlock(&g_page_cache_lock, ipl);
+        spinlock_release(&g_page_cache_lock, ipl);
         return false;
     }
 
@@ -364,7 +364,7 @@ bool page_cache_mark_unreadable(vfs_page_cache_object_t* object, uint64_t index)
     bool unmapped = page_cache_map_count(page->physical) == 0;
 
     if(!resident || !unused || !unmapped) {
-        spinlock_unlock(&g_page_cache_lock, ipl);
+        spinlock_release(&g_page_cache_lock, ipl);
         return false;
     }
 
@@ -373,7 +373,7 @@ bool page_cache_mark_unreadable(vfs_page_cache_object_t* object, uint64_t index)
     page_cache_lru_remove_locked(page);
     ATOMIC_LOAD_SUB(&g_page_cache_page_count, 1, ATOMIC_RELAXED);
 
-    spinlock_unlock(&g_page_cache_lock, ipl);
+    spinlock_release(&g_page_cache_lock, ipl);
 
     pmm_free_page(page->physical);
     heap_free(page, sizeof(page_cache_page_t));
@@ -385,7 +385,7 @@ void page_cache_object_destroy(vfs_page_cache_object_t* object) {
         return;
 
     for(;;) {
-        ipl_t ipl = spinlock_lock(&g_page_cache_lock);
+        ipl_t ipl = spinlock_acquire(&g_page_cache_lock);
 
         page_cache_page_t* found = nullptr;
         for(hashmap_node_t* node = hashmap_find_first(&g_page_cache); node != nullptr; node = hashmap_find_next(&g_page_cache, node)) {
@@ -407,7 +407,7 @@ void page_cache_object_destroy(vfs_page_cache_object_t* object) {
             break;
         }
 
-        spinlock_unlock(&g_page_cache_lock, ipl);
+        spinlock_release(&g_page_cache_lock, ipl);
 
         if(found == nullptr)
             break;

@@ -123,7 +123,7 @@ void fd_store_free(fd_store_t* store) {
 
 
 fd_store_t* fd_store_clone(fd_store_t* parent_store) {
-    ipl_t ipl = spinlock_lock(&parent_store->lock);
+    ipl_t ipl = spinlock_acquire(&parent_store->lock);
 
     fd_store_t* store = heap_alloc(sizeof(fd_store_t));
     store->lock = SPINLOCK_INIT;
@@ -142,7 +142,7 @@ fd_store_t* fd_store_clone(fd_store_t* parent_store) {
         memory_copy(&store->fds[i], &parent_store->fds[i], sizeof(fd_store_entry_t));
     }
 
-    spinlock_unlock(&parent_store->lock, ipl);
+    spinlock_release(&parent_store->lock, ipl);
     return store;
 }
 
@@ -188,7 +188,7 @@ static bool fd_store_resize_lockless(fd_store_t* store, size_t min_capacity) {
 }
 
 uint32_t fd_store_insert_file(fd_store_t* store, fd_store_file_t* file, bool close_on_execute) {
-    ipl_t ipl = spinlock_lock(&store->lock);
+    ipl_t ipl = spinlock_acquire(&store->lock);
 
     size_t fd = bitmap_find_free(store->bitmap);
     if(fd == SIZE_MAX) {
@@ -202,13 +202,13 @@ uint32_t fd_store_insert_file(fd_store_t* store, fd_store_file_t* file, bool clo
     store->fds[fd].close_on_execute = close_on_execute;
 
     bitmap_set(store->bitmap, true, fd);
-    spinlock_unlock(&store->lock, ipl);
+    spinlock_release(&store->lock, ipl);
 
     return fd;
 }
 
 uint32_t fd_store_insert_file_at(fd_store_t* store, fd_store_file_t* file, uint32_t fd) {
-    ipl_t ipl = spinlock_lock(&store->lock);
+    ipl_t ipl = spinlock_acquire(&store->lock);
 
     if(fd >= store->fds_elements_count) {
         bool resized = fd_store_resize_lockless(store, (size_t) fd + 1);
@@ -222,17 +222,17 @@ uint32_t fd_store_insert_file_at(fd_store_t* store, fd_store_file_t* file, uint3
     store->fds[fd].close_on_execute = false;
 
     bitmap_set(store->bitmap, true, fd);
-    spinlock_unlock(&store->lock, ipl);
+    spinlock_release(&store->lock, ipl);
 
     return fd;
 }
 
 fd_store_file_t* fd_store_get_fd(fd_store_t* store, uint32_t fd, bool* out_close_on_execute) {
-    ipl_t ipl = spinlock_lock(&store->lock);
+    ipl_t ipl = spinlock_acquire(&store->lock);
 
     bool valid = fd < store->fds_elements_count && bitmap_get(store->bitmap, fd);
     if(!valid) {
-        spinlock_unlock(&store->lock, ipl);
+        spinlock_release(&store->lock, ipl);
         return nullptr;
     }
 
@@ -241,20 +241,20 @@ fd_store_file_t* fd_store_get_fd(fd_store_t* store, uint32_t fd, bool* out_close
 
     fd_store_file_t* file = store->fds[fd].file;
     fd_store_file_get(file);
-    spinlock_unlock(&store->lock, ipl);
+    spinlock_release(&store->lock, ipl);
     return file;
 }
 
 syscall_ret_t fd_store_get_access(fd_store_t* store, uint32_t fd, fd_store_access_t* out_access) {
-    ipl_t ipl = spinlock_lock(&store->lock);
+    ipl_t ipl = spinlock_acquire(&store->lock);
 
     if(fd >= store->fds_elements_count || !bitmap_get(store->bitmap, fd)) {
-        spinlock_unlock(&store->lock, ipl);
+        spinlock_release(&store->lock, ipl);
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
     }
 
     *out_access = store->fds[fd].file->access;
-    spinlock_unlock(&store->lock, ipl);
+    spinlock_release(&store->lock, ipl);
     return SYSCALL_RET_VALUE(0);
 }
 
@@ -276,9 +276,9 @@ static fd_store_file_t* fd_store_free_fd_lockless(fd_store_t* store, uint32_t fd
 }
 
 bool fd_store_free_fd(fd_store_t* store, uint32_t fd) {
-    ipl_t ipl = spinlock_lock(&store->lock);
+    ipl_t ipl = spinlock_acquire(&store->lock);
     fd_store_file_t* file = fd_store_free_fd_lockless(store, fd);
-    spinlock_unlock(&store->lock, ipl);
+    spinlock_release(&store->lock, ipl);
 
     if(file == nullptr) {
         return false;
@@ -297,10 +297,10 @@ syscall_ret_t fd_store_duplicate_from(fd_store_t* store, uint32_t fd, int32_t mi
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
     }
 
-    ipl_t ipl = spinlock_lock(&store->lock);
+    ipl_t ipl = spinlock_acquire(&store->lock);
 
     if(fd >= store->fds_elements_count || !bitmap_get(store->bitmap, fd)) {
-        spinlock_unlock(&store->lock, ipl);
+        spinlock_release(&store->lock, ipl);
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
     }
 
@@ -328,7 +328,7 @@ syscall_ret_t fd_store_duplicate_from(fd_store_t* store, uint32_t fd, int32_t mi
     }
 
     if(new_fd == SIZE_MAX) {
-        spinlock_unlock(&store->lock, ipl);
+        spinlock_release(&store->lock, ipl);
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_MFILE);
     }
 
@@ -338,7 +338,7 @@ syscall_ret_t fd_store_duplicate_from(fd_store_t* store, uint32_t fd, int32_t mi
     store->fds[new_fd].close_on_execute = close_on_execute;
 
     bitmap_set(store->bitmap, true, new_fd);
-    spinlock_unlock(&store->lock, ipl);
+    spinlock_release(&store->lock, ipl);
 
     return SYSCALL_RET_VALUE(new_fd);
 }
@@ -348,23 +348,23 @@ syscall_ret_t fd_store_duplicate_to(fd_store_t* store, uint32_t fd, uint32_t tar
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
     }
 
-    ipl_t ipl = spinlock_lock(&store->lock);
+    ipl_t ipl = spinlock_acquire(&store->lock);
 
     if(fd >= store->fds_elements_count || !bitmap_get(store->bitmap, fd)) {
-        spinlock_unlock(&store->lock, ipl);
+        spinlock_release(&store->lock, ipl);
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
     }
 
     if(target >= store->fds_elements_count) {
         if(!fd_store_resize_lockless(store, (size_t) target + 1)) {
-            spinlock_unlock(&store->lock, ipl);
+            spinlock_release(&store->lock, ipl);
             return SYSCALL_RET_ERROR(SYSCALL_ERROR_MFILE);
         }
     }
 
     if(fd == target) {
         /// dup2() leaves the descriptor untouched when both numbers are equal
-        spinlock_unlock(&store->lock, ipl);
+        spinlock_release(&store->lock, ipl);
         return SYSCALL_RET_VALUE(0);
     }
 
@@ -376,7 +376,7 @@ syscall_ret_t fd_store_duplicate_to(fd_store_t* store, uint32_t fd, uint32_t tar
     store->fds[target].file = entry;
     store->fds[target].close_on_execute = close_on_execute;
 
-    spinlock_unlock(&store->lock, ipl);
+    spinlock_release(&store->lock, ipl);
 
     if(replaced != nullptr) {
         fd_store_file_put(replaced);
@@ -386,55 +386,55 @@ syscall_ret_t fd_store_duplicate_to(fd_store_t* store, uint32_t fd, uint32_t tar
 }
 
 syscall_ret_t fd_store_get_close_on_execute(fd_store_t* store, uint32_t fd, bool* out_close_on_execute) {
-    ipl_t ipl = spinlock_lock(&store->lock);
+    ipl_t ipl = spinlock_acquire(&store->lock);
 
     if(fd >= store->fds_elements_count || !bitmap_get(store->bitmap, fd)) {
-        spinlock_unlock(&store->lock, ipl);
+        spinlock_release(&store->lock, ipl);
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
     }
 
     *out_close_on_execute = store->fds[fd].close_on_execute;
-    spinlock_unlock(&store->lock, ipl);
+    spinlock_release(&store->lock, ipl);
     return SYSCALL_RET_VALUE(0);
 }
 
 syscall_ret_t fd_store_set_close_on_execute(fd_store_t* store, uint32_t fd, bool close_on_execute) {
-    ipl_t ipl = spinlock_lock(&store->lock);
+    ipl_t ipl = spinlock_acquire(&store->lock);
 
     if(fd >= store->fds_elements_count || !bitmap_get(store->bitmap, fd)) {
-        spinlock_unlock(&store->lock, ipl);
+        spinlock_release(&store->lock, ipl);
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
     }
 
     store->fds[fd].close_on_execute = close_on_execute;
-    spinlock_unlock(&store->lock, ipl);
+    spinlock_release(&store->lock, ipl);
     return SYSCALL_RET_VALUE(0);
 }
 
 syscall_ret_t fd_store_get_status_flags(fd_store_t* store, uint32_t fd, fd_store_access_t* out_access, fd_store_flags_t* out_flags) {
-    ipl_t ipl = spinlock_lock(&store->lock);
+    ipl_t ipl = spinlock_acquire(&store->lock);
 
     if(fd >= store->fds_elements_count || !bitmap_get(store->bitmap, fd)) {
-        spinlock_unlock(&store->lock, ipl);
+        spinlock_release(&store->lock, ipl);
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
     }
 
     *out_access = store->fds[fd].file->access;
     *out_flags = store->fds[fd].file->flags;
-    spinlock_unlock(&store->lock, ipl);
+    spinlock_release(&store->lock, ipl);
     return SYSCALL_RET_VALUE(0);
 }
 
 syscall_ret_t fd_store_set_status_flags(fd_store_t* store, uint32_t fd, fd_store_flags_t flags) {
-    ipl_t ipl = spinlock_lock(&store->lock);
+    ipl_t ipl = spinlock_acquire(&store->lock);
 
     if(fd >= store->fds_elements_count || !bitmap_get(store->bitmap, fd)) {
-        spinlock_unlock(&store->lock, ipl);
+        spinlock_release(&store->lock, ipl);
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
     }
 
     store->fds[fd].file->flags = flags;
-    spinlock_unlock(&store->lock, ipl);
+    spinlock_release(&store->lock, ipl);
     return SYSCALL_RET_VALUE(0);
 }
 
@@ -444,7 +444,7 @@ void fd_store_handle_execute(fd_store_t* store) {
     }
 
     for(size_t i = 0; i < store->fds_elements_count; i++) {
-        ipl_t ipl = spinlock_lock(&store->lock);
+        ipl_t ipl = spinlock_acquire(&store->lock);
 
         fd_store_file_t* file = nullptr;
         if(bitmap_get(store->bitmap, i) && store->fds[i].file != nullptr && store->fds[i].close_on_execute) {
@@ -452,7 +452,7 @@ void fd_store_handle_execute(fd_store_t* store) {
             file = fd_store_free_fd_lockless(store, i);
         }
 
-        spinlock_unlock(&store->lock, ipl);
+        spinlock_release(&store->lock, ipl);
 
         if(file != nullptr) {
             fd_store_file_put(file);
@@ -466,14 +466,14 @@ void fd_store_close_all(fd_store_t* store) {
     }
 
     for(size_t i = 0; i < store->fds_elements_count; i++) {
-        ipl_t ipl = spinlock_lock(&store->lock);
+        ipl_t ipl = spinlock_acquire(&store->lock);
 
         fd_store_file_t* file = nullptr;
         if(bitmap_get(store->bitmap, i) && store->fds[i].file != nullptr) {
             file = fd_store_free_fd_lockless(store, i);
         }
 
-        spinlock_unlock(&store->lock, ipl);
+        spinlock_release(&store->lock, ipl);
 
         if(file != nullptr) {
             fd_store_file_put(file);

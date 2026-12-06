@@ -45,11 +45,11 @@ interrupt_handler_fn_t g_handlers[256] = {};
 void* g_handler_contexts[256] = {};
 
 void interrupt_set_hardirq_handler(uint8_t vector, interrupt_handler_fn_t handler, void* ctx) {
-    ipl_t state = spinlock_noint_lock(&g_interrupt_handler_lock);
+    ipl_t state = spinlock_noint_acquire(&g_interrupt_handler_lock);
     assert(g_handlers[vector] == nullptr && "Interrupt handler already registered for vector");
     g_handlers[vector] = handler;
     g_handler_contexts[vector] = ctx;
-    spinlock_noint_unlock(&g_interrupt_handler_lock, state);
+    spinlock_noint_release(&g_interrupt_handler_lock, state);
 }
 
 static void softirq_handler(arch_interrupt_frame_t* frame, void* ctx) {
@@ -58,11 +58,11 @@ static void softirq_handler(arch_interrupt_frame_t* frame, void* ctx) {
 }
 
 void interrupt_set_softirq_handler(uint8_t vector, dpc_t* dpc) {
-    ipl_t state = spinlock_noint_lock(&g_interrupt_handler_lock);
+    ipl_t state = spinlock_noint_acquire(&g_interrupt_handler_lock);
     assert(g_handlers[vector] == nullptr && "Interrupt handler already registered for vector");
     g_handlers[vector] = softirq_handler;
     g_handler_contexts[vector] = dpc;
-    spinlock_noint_unlock(&g_interrupt_handler_lock, state);
+    spinlock_noint_release(&g_interrupt_handler_lock, state);
 }
 
 static void signal_wake_obj_handler_dpc(void* ctx) {

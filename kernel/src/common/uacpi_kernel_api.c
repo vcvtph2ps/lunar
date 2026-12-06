@@ -566,14 +566,14 @@ void uacpi_kernel_free_spinlock(uacpi_handle handle) {
 uacpi_cpu_flags uacpi_kernel_lock_spinlock(uacpi_handle handle) {
     spinlock_no_int_t* spinlock = (spinlock_no_int_t*) handle;
     // @todo: figure out a better way to do this
-    uacpi_cpu_flags flags = (uacpi_cpu_flags) spinlock_noint_lock(spinlock);
+    uacpi_cpu_flags flags = (uacpi_cpu_flags) spinlock_noint_acquire(spinlock);
     return flags;
 }
 
 void uacpi_kernel_unlock_spinlock(uacpi_handle handle, uacpi_cpu_flags flags) {
     spinlock_no_int_t* spinlock = (spinlock_no_int_t*) handle;
     // @todo: figure out a better way to do this
-    spinlock_noint_unlock(spinlock, (ipl_t) flags);
+    spinlock_noint_release(spinlock, (ipl_t) flags);
 }
 
 typedef struct {
@@ -591,9 +591,9 @@ static wait_obj_t g_uacpi_work_signal = WAIT_OBJ_INIT_SYNCHRONIZATION();
         sched_wait_single(&g_uacpi_work_signal, UINT64_MAX);
 
         while(1) {
-            ipl_t state = spinlock_noint_lock(&g_uacpi_work_list_lock);
+            ipl_t state = spinlock_noint_acquire(&g_uacpi_work_list_lock);
             list_node_t* node = list_pop(&g_uacpi_work_list);
-            spinlock_noint_unlock(&g_uacpi_work_list_lock, state);
+            spinlock_noint_release(&g_uacpi_work_list_lock, state);
 
             if(node == nullptr) {
                 break;
@@ -729,9 +729,9 @@ void uacpi_kernel_schedule_work(uacpi_work_type, uacpi_handle work_item, uacpi_w
     item->ctx = ctx;
 
     ATOMIC_LOAD_ADD(&g_uacpi_work_count, 1, ATOMIC_ACQUIRE);
-    ipl_t state = spinlock_noint_lock(&g_uacpi_work_list_lock);
+    ipl_t state = spinlock_noint_acquire(&g_uacpi_work_list_lock);
     list_push_back(&g_uacpi_work_list, &item->node);
-    spinlock_noint_unlock(&g_uacpi_work_list_lock, state);
+    spinlock_noint_release(&g_uacpi_work_list_lock, state);
     wait_obj_signal(&g_uacpi_work_signal, 0);
 }
 

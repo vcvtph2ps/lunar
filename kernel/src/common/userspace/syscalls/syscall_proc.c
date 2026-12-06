@@ -39,7 +39,7 @@ static process_t* find_self_or_child(process_t* parent, uint32_t pid) {
     }
 
     process_t* found = nullptr;
-    ipl_t ipl = spinlock_lock(&parent->children_lock);
+    ipl_t ipl = spinlock_acquire(&parent->children_lock);
     LIST_FOR_EACH(&parent->children_list, node) {
         process_t* candidate = CONTAINER_OF(node, process_t, list_node_sibling);
         if(candidate->process_id == pid) {
@@ -47,7 +47,7 @@ static process_t* find_self_or_child(process_t* parent, uint32_t pid) {
             break;
         }
     }
-    spinlock_unlock(&parent->children_lock, ipl);
+    spinlock_release(&parent->children_lock, ipl);
     return found;
 }
 
@@ -264,7 +264,7 @@ static syscall_ret_t syscall_proc_waitpid(syscall_args_t* argument_data, int32_t
     while(true) {
         process_t* child = nullptr;
 
-        ipl_t ipl = spinlock_lock(&parent->children_lock);
+        ipl_t ipl = spinlock_acquire(&parent->children_lock);
         LIST_FOR_EACH(&parent->children_list, node) {
             process_t* candidate = CONTAINER_OF(node, process_t, list_node_sibling);
 
@@ -272,14 +272,14 @@ static syscall_ret_t syscall_proc_waitpid(syscall_args_t* argument_data, int32_t
                 continue;
             }
 
-            ipl_t ipl = spinlock_lock(&candidate->status.lock);
+            ipl_t ipl = spinlock_acquire(&candidate->status.lock);
             if(candidate->status.state != PROCESS_RUNNING) {
-                spinlock_unlock(&candidate->status.lock, ipl);
+                spinlock_release(&candidate->status.lock, ipl);
                 list_node_delete(&parent->children_list, &candidate->list_node_sibling);
                 child = candidate;
                 break;
             }
-            spinlock_unlock(&candidate->status.lock, ipl);
+            spinlock_release(&candidate->status.lock, ipl);
         }
 
         /// Determine whether any child matching the request is still alive so we know whether to wait or to fail with ECHILD
@@ -293,13 +293,13 @@ static syscall_ret_t syscall_proc_waitpid(syscall_args_t* argument_data, int32_t
                 }
             }
         }
-        spinlock_unlock(&parent->children_lock, ipl);
+        spinlock_release(&parent->children_lock, ipl);
 
         if(child != nullptr) {
             uint32_t status = 0;
             uint32_t child_pid = child->process_id;
 
-            ipl_t ipl = spinlock_lock(&child->status.lock);
+            ipl_t ipl = spinlock_acquire(&child->status.lock);
 
             switch(child->status.state) {
                 case PROCESS_EXITED:     status = ((uint32_t) child->status.exited.exit_code & 0xffu) << 8; break;
@@ -308,7 +308,7 @@ static syscall_ret_t syscall_proc_waitpid(syscall_args_t* argument_data, int32_t
             }
 
             child->status.state = PROCESS_PENDING_REAP;
-            spinlock_unlock(&child->status.lock, ipl);
+            spinlock_release(&child->status.lock, ipl);
 
             /// The parent's children list held a reference, it was taken off the list above
             process_deref(child);

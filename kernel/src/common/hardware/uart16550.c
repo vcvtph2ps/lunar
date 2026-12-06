@@ -222,12 +222,12 @@ static void uart16550_update_interrupts_lockless(uart16550_t* uart) {
 }
 
 static void uart16550_set_tx_interrupt(uart16550_t* uart, bool enabled) {
-    ipl_t state = spinlock_noint_lock(&uart->hw_lock);
+    ipl_t state = spinlock_noint_acquire(&uart->hw_lock);
     if(uart->tx_interrupt_enabled != enabled) {
         uart->tx_interrupt_enabled = enabled;
         uart16550_update_interrupts_lockless(uart);
     }
-    spinlock_noint_unlock(&uart->hw_lock, state);
+    spinlock_noint_release(&uart->hw_lock, state);
 }
 
 static size_t uart16550_tx_next(size_t index) {
@@ -268,9 +268,9 @@ static bool uart16550_drain_tx_lockless(uart16550_t* uart) {
 
 static void uart16550_tx_dpc_handler(void* ctx) {
     uart16550_t* uart = (uart16550_t*) ctx;
-    ipl_t state = spinlock_noint_lock(&uart->tx_lock);
+    ipl_t state = spinlock_noint_acquire(&uart->tx_lock);
     bool drained = uart16550_drain_tx_lockless(uart);
-    spinlock_noint_unlock(&uart->tx_lock, state);
+    spinlock_noint_release(&uart->tx_lock, state);
 
     // DPC context may use the wait object directly
     if(drained) {
@@ -333,9 +333,9 @@ void uart16550_send(uart16550_t* uart, char c) {
         return;
     }
 
-    ipl_t state = spinlock_noint_lock(&uart->tx_lock);
+    ipl_t state = spinlock_noint_acquire(&uart->tx_lock);
     bool drained = uart16550_write_lockless(uart, (uint8_t) c);
-    spinlock_noint_unlock(&uart->tx_lock, state);
+    spinlock_noint_release(&uart->tx_lock, state);
 
     if(drained && uart->tx_drained_dpc != nullptr) {
         dpc_queue(uart->tx_drained_dpc);
@@ -347,7 +347,7 @@ void uart16550_send_str(uart16550_t* uart, const char* s, size_t len) {
         return;
     }
 
-    ipl_t state = spinlock_noint_lock(&uart->tx_lock);
+    ipl_t state = spinlock_noint_acquire(&uart->tx_lock);
     for(size_t i = 0; i < len; i++) {
         if(g_uart16550_async_tx) {
             uart16550_enqueue_lockless(uart, (uint8_t) s[i]);
@@ -356,7 +356,7 @@ void uart16550_send_str(uart16550_t* uart, const char* s, size_t len) {
         }
     }
     bool drained = g_uart16550_async_tx && uart16550_drain_tx_lockless(uart);
-    spinlock_noint_unlock(&uart->tx_lock, state);
+    spinlock_noint_release(&uart->tx_lock, state);
 
     if(drained && uart->tx_drained_dpc != nullptr) {
         dpc_queue(uart->tx_drained_dpc);
@@ -377,9 +377,9 @@ void uart16550_flush(uart16550_t* uart) {
     }
 
     while(true) {
-        ipl_t state = spinlock_noint_lock(&uart->tx_lock);
+        ipl_t state = spinlock_noint_acquire(&uart->tx_lock);
         bool empty = ATOMIC_LOAD(&uart->tx_head, ATOMIC_ACQUIRE) == ATOMIC_LOAD(&uart->tx_tail, ATOMIC_ACQUIRE);
-        spinlock_noint_unlock(&uart->tx_lock, state);
+        spinlock_noint_release(&uart->tx_lock, state);
 
         if(empty && (uart_reg_read(uart, SERIAL_LINE_INFO) & idle) == idle) {
             return;
@@ -411,10 +411,10 @@ static void serial_sink_str(const char* s, size_t len, void* ctx) {
 }
 
 void uart16550_set_rx_interrupt(uart16550_t* uart, bool enabled) {
-    ipl_t state = spinlock_noint_lock(&uart->hw_lock);
+    ipl_t state = spinlock_noint_acquire(&uart->hw_lock);
     uart->rx_interrupt_enabled = enabled;
     uart16550_update_interrupts_lockless(uart);
-    spinlock_noint_unlock(&uart->hw_lock, state);
+    spinlock_noint_release(&uart->hw_lock, state);
 }
 
 bool uart16550_add_log_sink() {

@@ -33,37 +33,37 @@ typedef struct {
 } signal_queue_t;
 
 static inline bool signal_queue_can_deliver(signal_queue_t* queue, uapi_signal_set_t blocked_signals) {
-    ipl_t ipl = spinlock_lock(&queue->lock);
+    ipl_t ipl = spinlock_acquire(&queue->lock);
     bool can_deliver = queue->pending & ~blocked_signals;
-    spinlock_unlock(&queue->lock, ipl);
+    spinlock_release(&queue->lock, ipl);
     return can_deliver;
 }
 
 static inline void signal_queue_enqueue(signal_queue_t* queue, int signal_number, uapi_signal_info_t* info) {
     assert(signal_number > 0 && signal_number <= UAPI_SIGNAL_MAX_SIGNAL);
 
-    ipl_t ipl = spinlock_lock(&queue->lock);
+    ipl_t ipl = spinlock_acquire(&queue->lock);
 
     /// Create a set with just the signal
     uapi_signal_set_t set = signal_mask_set(0, signal_number);
     if((queue->pending & set) != 0) {
         /// Nothing to do. we have already queued it
-        spinlock_unlock(&queue->lock, ipl);
+        spinlock_release(&queue->lock, ipl);
         return;
     }
 
     queue->pending = signal_mask_set(queue->pending, signal_number);
     memory_copy(&queue->info[signal_number], info, sizeof(uapi_signal_info_t));
 
-    spinlock_unlock(&queue->lock, ipl);
+    spinlock_release(&queue->lock, ipl);
 }
 
 static inline int signal_queue_dequeue(signal_queue_t* queue, uapi_signal_set_t blocked_signals, uapi_signal_info_t* out_info) {
-    ipl_t ipl = spinlock_lock(&queue->lock);
+    ipl_t ipl = spinlock_acquire(&queue->lock);
 
     uapi_signal_set_t set = queue->pending & ~blocked_signals;
     if(set == 0) {
-        spinlock_unlock(&queue->lock, ipl);
+        spinlock_release(&queue->lock, ipl);
         return -1;
     }
 
@@ -71,7 +71,7 @@ static inline int signal_queue_dequeue(signal_queue_t* queue, uapi_signal_set_t 
     memory_copy(out_info, &queue->info[signal_number], sizeof(uapi_signal_info_t));
     queue->pending = signal_mask_clear(queue->pending, signal_number);
 
-    spinlock_unlock(&queue->lock, ipl);
+    spinlock_release(&queue->lock, ipl);
     return signal_number;
 }
 

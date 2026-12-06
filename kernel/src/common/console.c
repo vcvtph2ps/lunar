@@ -43,9 +43,9 @@ bool console_write(size_t framebuffer_index, const char* data, size_t len) {
         return false;
     }
 
-    ipl_t state = spinlock_noint_lock(&g_console_lock);
+    ipl_t state = spinlock_noint_acquire(&g_console_lock);
     flanterm_write(context, data, len);
-    spinlock_noint_unlock(&g_console_lock, state);
+    spinlock_noint_release(&g_console_lock, state);
     return true;
 }
 
@@ -55,9 +55,9 @@ bool console_get_dimensions(size_t framebuffer_index, size_t* cols, size_t* rows
         return false;
     }
 
-    ipl_t state = spinlock_noint_lock(&g_console_lock);
+    ipl_t state = spinlock_noint_acquire(&g_console_lock);
     flanterm_get_dimensions(context, cols, rows);
-    spinlock_noint_unlock(&g_console_lock, state);
+    spinlock_noint_release(&g_console_lock, state);
     return true;
 }
 
@@ -70,13 +70,13 @@ static void console_write_all(const char* data, size_t len) {
         return;
     }
 
-    ipl_t state = spinlock_noint_lock(&g_console_lock);
+    ipl_t state = spinlock_noint_acquire(&g_console_lock);
     for(size_t i = 0; i < g_context_count; i++) {
         if(g_contexts[i] != nullptr) {
             flanterm_write(g_contexts[i], data, len);
         }
     }
-    spinlock_noint_unlock(&g_console_lock, state);
+    spinlock_noint_release(&g_console_lock, state);
 }
 
 static void console_sink(int c, void* ctx) {

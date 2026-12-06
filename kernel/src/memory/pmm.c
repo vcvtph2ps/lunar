@@ -79,9 +79,9 @@ static void populate_global() {
 }
 
 static uintptr_t alloc_page_from(pmm_t* pmm, pmm_flag_t flags) {
-    ipl_t ipl = spinlock_lock(&pmm->pmm_lock);
+    ipl_t ipl = spinlock_acquire(&pmm->pmm_lock);
     if(pmm->num_pages == 0) {
-        spinlock_unlock(&pmm->pmm_lock, ipl);
+        spinlock_release(&pmm->pmm_lock, ipl);
         if(flags & PMM_FLAG_PANIC) {
             arch_panic("pmm: out of physical memory!\n");
         }
@@ -96,7 +96,7 @@ static uintptr_t alloc_page_from(pmm_t* pmm, pmm_flag_t flags) {
     pmm->free_list_pfn = ATOMIC_LOAD(&page->free.next_pfn, ATOMIC_ACQUIRE);
     pmm->num_pages--;
 
-    spinlock_unlock(&pmm->pmm_lock, ipl);
+    spinlock_release(&pmm->pmm_lock, ipl);
 
     uintptr_t addr = (uintptr_t) pfn << 12;
     pagedb_set_page_type(pfn, PAGEDB_ENTRY_TYPE_ALLOCATED);
@@ -129,11 +129,11 @@ static void free_page_to(pmm_t* pmm, uintptr_t addr) {
     assert(page != nullptr);
     pagedb_set_page_type(pfn, PAGEDB_ENTRY_TYPE_FREE);
 
-    ipl_t ipl = spinlock_lock(&pmm->pmm_lock);
+    ipl_t ipl = spinlock_acquire(&pmm->pmm_lock);
     ATOMIC_STORE(&page->free.next_pfn, pmm->free_list_pfn, ATOMIC_RELEASE);
     pmm->free_list_pfn = pfn;
     pmm->num_pages++;
-    spinlock_unlock(&pmm->pmm_lock, ipl);
+    spinlock_release(&pmm->pmm_lock, ipl);
 }
 
 static void transfer_pages_from(pmm_t* src, pmm_t* dest, size_t num_pages) {
@@ -201,10 +201,10 @@ void pmm_reclaim(uintptr_t addr, size_t page_count) {
         assert(page != nullptr);
         pagedb_set_page_type(pfn, PAGEDB_ENTRY_TYPE_FREE);
 
-        ipl_t ipl = spinlock_lock(&g_pmm.pmm_lock);
+        ipl_t ipl = spinlock_acquire(&g_pmm.pmm_lock);
         ATOMIC_STORE(&page->free.next_pfn, g_pmm.free_list_pfn, ATOMIC_RELEASE);
         g_pmm.free_list_pfn = pfn;
         g_pmm.num_pages++;
-        spinlock_unlock(&g_pmm.pmm_lock, ipl);
+        spinlock_release(&g_pmm.pmm_lock, ipl);
     }
 }
