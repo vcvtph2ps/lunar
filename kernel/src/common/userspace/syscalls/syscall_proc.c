@@ -199,7 +199,7 @@ static syscall_ret_t syscall_proc_getinfo(syscall_args_t* argument_data, uint64_
         case SYSCALL_PROC_INFO_USER_ID:          LOG_UTRC("SYSCALL_PROC_INFO_USER_ID unimplemented!\n"); return SYSCALL_RET_VALUE(0);
         case SYSCALL_PROC_INFO_EUSER_ID:         LOG_UTRC("SYSCALL_PROC_INFO_EUSER_ID unimplemented!\n"); return SYSCALL_RET_VALUE(0);
         case SYSCALL_PROC_INFO_PROCESS_ID:       return SYSCALL_RET_VALUE(current_process->process_id);
-        case SYSCALL_PROC_INFO_PARENT_PROCESS:   return SYSCALL_RET_VALUE(current_process->parent_process_id);
+        case SYSCALL_PROC_INFO_PARENT_PROCESS:   return SYSCALL_RET_VALUE(current_process->parent ? current_process->parent->process_id : 0);
         case SYSCALL_PROC_INFO_THREAD_ID:        return SYSCALL_RET_VALUE(CPU_LOCAL_GET_CURRENT_THREAD()->common.tid);
         case SYSCALL_PROC_INFO_PROCESS_GROUP_ID: return SYSCALL_RET_VALUE(process_group_id(current_process));
         default:                                 user_assert(false && "unreachable"); break;

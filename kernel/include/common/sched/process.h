@@ -41,7 +41,6 @@ typedef struct {
 
 struct process {
     uint32_t process_id;
-    uint32_t parent_process_id;
 
     /// Reference count of the process. The process is destroyed once it reaches zero
     ATOMIC uint32_t ref_count;
@@ -96,6 +95,12 @@ uint32_t process_allocate_id();
  * @brief Frees a previously allocated process ID
  */
 void process_free_id(uint32_t id);
+
+/**
+ * @brief Get init process
+ * @note Bumps processes refcount
+ */
+process_t* process_get_init_process();
 
 /**
  * @note: Bumps process refcount

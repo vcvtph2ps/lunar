@@ -16,8 +16,52 @@
 static atomic_stack_t g_reap_queue = {};
 static wait_obj_t g_reap_event = WAIT_OBJ_INIT_SYNCHRONIZATION();
 
-/// @brief Processes a single thread that the scheduler is done with
-static void reaper_process_thread(thread_t* thread) {
+/// @brief Reap a process whose last thread is exiting
+static void reaper_reap_process(process_t* process) {
+    LOG_KTRC("reaper: process %u has no threads left\n", process->process_id);
+
+    process_t* init = process_get_init_process();
+
+    ipl_t ipl = spinlock_acquire(&process->children_lock);
+    spinlock_acquire_at_dpc_level(&init->children_lock);
+
+    /// Reparent all child onto PID 1
+    bool any_reapable = false;
+    while(true) {
+        list_node_t* child_node = list_pop(&process->children_list);
+        if(child_node == nullptr)
+            break;
+
+        process_t* child = CONTAINER_OF(child_node, process_t, list_node_sibling);
+
+        spinlock_acquire_at_dpc_level(&child->status.lock);
+        if(child->status.state != PROCESS_RUNNING)
+            any_reapable = true;
+        child->parent = init;
+        spinlock_release_from_dpc_level(&child->status.lock);
+
+        list_push(&init->children_list, &child->list_node_sibling);
+        any_reapable = true;
+    }
+
+    spinlock_release_from_dpc_level(&init->children_lock);
+    spinlock_release(&process->children_lock, ipl);
+
+    /// If we reparented any zombie children, signal init
+    if(any_reapable)
+        wait_obj_signal(&init->child_exit_event, 1);
+
+    process_deref(init);
+
+    /// The process has fully exited, wake its parent in case it is blocked in waitpid
+    process_t* parent = process->parent;
+    if(parent != nullptr) {
+        wait_obj_signal(&parent->child_exit_event, 1);
+    }
+}
+
+/// @brief Reap a single thread that the scheduler is done with
+static void reaper_reap_thread(thread_t* thread) {
     assert(ATOMIC_LOAD(&thread->sched.state, ATOMIC_ACQUIRE) == THREAD_STATE_TERMINATED);
 
     process_t* process = thread->process;
@@ -35,16 +79,11 @@ static void reaper_process_thread(thread_t* thread) {
     LOG_KTRC("reaper: processed thread %u of process %u (exit code %d, %zu threads left)\n", thread->tid, process->process_id, ATOMIC_LOAD(&thread->exit_code, ATOMIC_RELAXED), process->thread_list.count);
 
     if(last_thread) {
-        LOG_KTRC("reaper: process %u has no threads left\n", process->process_id);
-
-        /// The process has fully exited, wake its parent in case it is blocked in waitpid
-        process_t* parent = process->parent;
-        if(parent != nullptr) {
-            wait_obj_signal(&parent->child_exit_event, 1);
-        }
+        reaper_reap_process(process);
     }
 
     /// Release the reference the process' thread list held on the thread
+    /// @note this needs to happen *after* the reparent, or else we risk destroying the parent object
     thread_deref(thread);
 }
 
@@ -55,7 +94,7 @@ static void reaper_process() {
         stack_node_t* node = stack_pop(&stack);
         if(node == nullptr)
             break;
-        reaper_process_thread(CONTAINER_OF((atomic_stack_node_t*) node, thread_t, list_node_reap_queue));
+        reaper_reap_thread(CONTAINER_OF((atomic_stack_node_t*) node, thread_t, list_node_reap_queue));
     }
 }
 

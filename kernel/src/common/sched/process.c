@@ -27,6 +27,8 @@ ATOMIC uint32_t g_next_process_id = 1;
 spinlock_t g_process_list_lock = SPINLOCK_INIT;
 list_t g_process_list = LIST_INIT;
 
+process_t* g_init_process = nullptr;
+
 uint32_t process_allocate_id() {
     // @todo: don't bump allocate...
     return ATOMIC_LOAD_ADD(&g_next_process_id, 1, ATOMIC_SEQ_CST);
@@ -35,6 +37,10 @@ uint32_t process_allocate_id() {
 void process_free_id(uint32_t id) {
     // @todo: don't bump allocate...
     (void) id;
+}
+
+process_t* process_get_init_process() {
+    return process_ref(g_init_process);
 }
 
 process_t* process_find_by_id(uint32_t id) {
@@ -87,6 +93,7 @@ static void process_global_list_remove(process_t* process) {
 
 /// @brief Frees every resource owned by a process. Only called once its reference count reaches zero
 static void process_destroy(process_t* process) {
+    assert(process->children_list.count == 0);
     process_global_list_remove(process);
 
     if(process->address_space != nullptr) {
@@ -155,7 +162,6 @@ process_t* process_fork(process_t* parent) {
     spinlock_release(&parent->signal_handler.lock, ipl);
 
     process->parent = parent;
-    process->parent_process_id = parent->process_id;
     process->current_working_dir = vfs_node_get(parent->current_working_dir);
     process->fd_store = fd_store_clone(parent->fd_store);
     if(!process->fd_store) {
@@ -211,9 +217,12 @@ process_t* process_create_from_file(vfs_node_t* node, const ldr_process_load_inf
     process_t* process = heap_zalloc(sizeof(process_t));
     process_init_common(process);
     process->process_id = process_allocate_id();
-    process->parent_process_id = 0;
     process->parent = nullptr;
     process->address_space = process_address_space;
+
+    if(process->process_id == 1) {
+        g_init_process = process;
+    }
 
     // @note: Nullptr is '/'
     if(current_working_dir != nullptr) {
