@@ -161,7 +161,7 @@ void x86_64_dispatch_interrupt(arch_interrupt_frame_t* frame) {
     CPU_LOCAL_WRITE(in_hardirq, false);
 
     if(is_threaded) {
-        CPU_LOCAL_WRITE(in_softirq, false);
+        CPU_LOCAL_WRITE(in_softirq, true);
         (void) arch_interrupt_enable();
         dpc_enable();
         CPU_LOCAL_WRITE(in_softirq, false);

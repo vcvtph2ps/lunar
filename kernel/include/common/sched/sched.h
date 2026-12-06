@@ -12,7 +12,7 @@ struct scheduler {
     ATOMIC uint32_t preempt_counter;
     bool threaded;
 
-    spinlock_t lock;
+    spinlock_no_dpc_t lock;
     list_t run_queue;
     thread_t* idle_thread;
 };
