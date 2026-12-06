@@ -1,7 +1,6 @@
 #include <common/fs/dentry.h>
 #include <common/fs/vfs.h>
 #include <common/sync/lock.h>
-#include <common/sync/rwspinlock.h>
 #include <lib/hashmap.h>
 #include <lib/helpers.h>
 #include <lib/string.h>
@@ -181,7 +180,7 @@ void vfs_dentry_put(vfs_dentry_t* dentry) {
 
 vfs_result_t vfs_dentry_create(vfs_dentry_t* parent, const char* name, vfs_node_t* node, bool negative, vfs_dentry_t** out_dentry) {
     vfs_dentry_t* dentry = heap_zalloc(sizeof(vfs_dentry_t));
-    rwspinlock_init(&dentry->rwspinlock);
+    dentry->lock = LOCK_INIT;
 
     size_t name_length = string_length(name);
     dentry->name = heap_alloc(name_length + 1);

@@ -4,7 +4,6 @@
 #include <common/fs/vfs.h>
 #include <common/fs/vfs_inode.h>
 #include <common/sync/lock.h>
-#include <common/sync/rwspinlock.h>
 #include <lib/string.h>
 #include <memory/heap.h>
 #include <uapi/limits.h>
@@ -35,11 +34,11 @@ static vfs_result_t lookup_component(vfs_dentry_t* current, const char* componen
         return VFS_RESULT_OK;
     }
 
-    rwspinlock_write_t* dir_lock = rwspinlock_lock_write(&current->rwspinlock);
+    lock_acquire(&current->lock);
 
     dentry = vfs_dcache_lookup(current, component);
     if(dentry != nullptr) {
-        rwspinlock_unlock_write(dir_lock);
+        lock_release(&current->lock);
         if(dentry->negative) {
             vfs_dentry_put(dentry);
             return VFS_RESULT_ERR_NOT_FOUND;
@@ -71,7 +70,7 @@ static vfs_result_t lookup_component(vfs_dentry_t* current, const char* componen
         }
     }
 
-    rwspinlock_unlock_write(dir_lock);
+    lock_release(&current->lock);
     return res;
 }
 
@@ -160,18 +159,18 @@ vfs_result_t vfs_mount(const vfs_ops_t* ops, const vfs_path_t* mount_point, void
         return res;
     }
 
-    rwspinlock_write_t* write_lock = rwspinlock_lock_write(&dentry->rwspinlock);
+    lock_acquire(&dentry->lock);
 
     if(dentry->node == nullptr || dentry->node->type != VFS_NODE_TYPE_DIR) {
         heap_free(vfs, sizeof(vfs_t));
-        rwspinlock_unlock_write(write_lock);
+        lock_release(&dentry->lock);
         vfs_dentry_put(dentry);
         return VFS_RESULT_ERR_NOT_DIR;
     }
 
     if(dentry->mounted_vfs != nullptr) {
         heap_free(vfs, sizeof(vfs_t));
-        rwspinlock_unlock_write(write_lock);
+        lock_release(&dentry->lock);
         vfs_dentry_put(dentry);
         return VFS_RESULT_ERR_EXISTS;
     }
@@ -179,7 +178,7 @@ vfs_result_t vfs_mount(const vfs_ops_t* ops, const vfs_path_t* mount_point, void
     dentry->mounted_vfs = vfs;
     vfs->mount_point = dentry;
     vfs->ops->mount(vfs);
-    rwspinlock_unlock_write(write_lock);
+    lock_release(&dentry->lock);
 
     ipl = spinlock_lock(&g_vfs_list_lock);
     list_push_back(&g_vfs_list, &vfs->global_list_node);
@@ -625,7 +624,7 @@ vfs_result_t vfs_read_dir(vfs_path_t* path, size_t* offset, vfs_dentry_t** out_d
         return VFS_RESULT_OK;
     }
 
-    rwspinlock_write_t* dir_lock = rwspinlock_lock_write(&dir_dentry->rwspinlock);
+    lock_acquire(&dir_dentry->lock);
 
     vfs_dentry_t* child_dentry = vfs_dcache_lookup(dir_dentry, child_name);
     if(child_dentry == nullptr) {
@@ -646,7 +645,7 @@ vfs_result_t vfs_read_dir(vfs_path_t* path, size_t* offset, vfs_dentry_t** out_d
         }
     }
 
-    rwspinlock_unlock_write(dir_lock);
+    lock_release(&dir_dentry->lock);
 
     vfs_dentry_put(dir_dentry);
     vfs_node_put(node);
@@ -715,10 +714,10 @@ vfs_result_t vfs_create(const vfs_path_t* path, vfs_node_type_t type, vfs_node_p
     if(res != VFS_RESULT_OK)
         return res;
 
-    rwspinlock_write_t* parent_lock = rwspinlock_lock_write(&parent_dentry->rwspinlock);
+    lock_acquire(&parent_dentry->lock);
 
     if(parent_dentry->node->ops->create == nullptr) {
-        rwspinlock_unlock_write(parent_lock);
+        lock_release(&parent_dentry->lock);
         vfs_dentry_put(parent_dentry);
         return VFS_RESULT_ERR_UNSUPPORTED;
     }
@@ -729,7 +728,7 @@ vfs_result_t vfs_create(const vfs_path_t* path, vfs_node_type_t type, vfs_node_p
     lock_release(&parent_dentry->node->lock);
 
     if(res != VFS_RESULT_OK) {
-        rwspinlock_unlock_write(parent_lock);
+        lock_release(&parent_dentry->lock);
         vfs_dentry_put(parent_dentry);
         return res;
     }
@@ -744,7 +743,7 @@ vfs_result_t vfs_create(const vfs_path_t* path, vfs_node_type_t type, vfs_node_p
         vfs_dcache_insert(new_dentry);
     }
 
-    rwspinlock_unlock_write(parent_lock);
+    lock_release(&parent_dentry->lock);
     vfs_dentry_put(parent_dentry);
 
     if(res != VFS_RESULT_OK) {
@@ -830,8 +829,10 @@ vfs_result_t vfs_rename(const vfs_path_t* old_path, const vfs_path_t* new_path) 
     vfs_dentry_t* first = same_parent || old_parent < new_parent ? old_parent : new_parent;
     vfs_dentry_t* second = same_parent || old_parent < new_parent ? new_parent : old_parent;
 
-    rwspinlock_write_t* first_lock = rwspinlock_lock_write(&first->rwspinlock);
-    rwspinlock_write_t* second_lock = same_parent ? nullptr : rwspinlock_lock_write(&second->rwspinlock);
+    lock_acquire(&first->lock);
+    if(!same_parent) {
+        lock_acquire(&second->lock);
+    }
 
     lock_acquire(&old_parent->node->lock);
     res = old_parent->node->ops->rename(old_parent->node, old_name, new_parent->node, new_name);
@@ -850,9 +851,10 @@ vfs_result_t vfs_rename(const vfs_path_t* old_path, const vfs_path_t* new_path) 
         }
     }
 
-    if(second_lock != nullptr)
-        rwspinlock_unlock_write(second_lock);
-    rwspinlock_unlock_write(first_lock);
+    if(!same_parent) {
+        lock_release(&second->lock);
+    }
+    lock_release(&first->lock);
 
 cleanup_entries:
     if(new_dentry != nullptr)
@@ -898,7 +900,7 @@ vfs_result_t vfs_unlink(const vfs_path_t* path) {
         goto cleanup_entry;
     }
 
-    rwspinlock_write_t* parent_lock = rwspinlock_lock_write(&parent->rwspinlock);
+    lock_acquire(&parent->lock);
 
     lock_acquire(&parent->node->lock);
     res = parent->node->ops->unlink(parent->node, name);
@@ -907,7 +909,7 @@ vfs_result_t vfs_unlink(const vfs_path_t* path) {
     if(res == VFS_RESULT_OK)
         vfs_dcache_invalidate(parent, name);
 
-    rwspinlock_unlock_write(parent_lock);
+    lock_release(&parent->lock);
 
 cleanup_entry:
     vfs_dentry_put(entry);

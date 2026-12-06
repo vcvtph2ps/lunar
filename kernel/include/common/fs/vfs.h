@@ -2,7 +2,6 @@
 #include <common/fs/io.h>
 #include <common/sync/lock.h>
 #include <common/sync/poll_head.h>
-#include <common/sync/rwspinlock.h>
 #include <common/sync/spinlock.h>
 #include <common/sync/wait_obj.h>
 #include <lib/helpers.h>

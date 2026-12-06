@@ -12,7 +12,7 @@ struct vfs_dentry_ops {
 };
 
 typedef struct vfs_dentry {
-    rwspinlock_t rwspinlock;
+    lock_t lock;
 
     /// The dentry operations for this dentry
     const vfs_dentry_ops_t* ops;
