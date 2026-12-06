@@ -20,26 +20,28 @@
 #include <memory/vmk.h>
 #include <uapi/signal.h>
 
-static spinlock_no_dpc_t g_vmk_address_space_lock;
+#include "common/ipl.h"
+
+static spinlock_t g_vmk_address_space_lock;
 static vma_address_space_t g_vmk_address_space;
 static vma_region_t g_kernel_region;
 static vma_region_t g_hhdm_region;
 static vma_region_t g_pfndb_region;
 static vma_region_t g_pfndb_bitmap_region;
-static spinlock_no_dpc_t g_region_cache_lock = SPINLOCK_NO_DPC_INIT;
+static spinlock_t g_region_cache_lock = SPINLOCK_INIT;
 static list_t g_region_cache = LIST_INIT;
 
 /// @note: this should **never** be exposed in a public header file, when needed it's grabbed via extern in the c file
 vma_address_space_t* g_vmk_global_address_space = &g_vmk_address_space;
 
-static void vmk_lock(vma_address_space_t* address_space) {
+static ipl_t vmk_lock(vma_address_space_t* address_space) {
     (void) address_space;
-    spinlock_no_dpc_lock(&g_vmk_address_space_lock);
+    return spinlock_lock(&g_vmk_address_space_lock);
 }
 
-static void vmk_unlock(vma_address_space_t* address_space) {
+static void vmk_unlock(vma_address_space_t* address_space, ipl_t ipl) {
     (void) address_space;
-    spinlock_no_dpc_unlock(&g_vmk_address_space_lock);
+    spinlock_unlock(&g_vmk_address_space_lock, ipl);
 }
 
 static bool vmk_is_locked(vma_address_space_t* address_space) {
@@ -56,12 +58,13 @@ static vma_fault_result_t vmk_fix_page(vma_address_space_t* address_space, vma_f
 
 static vma_region_t* vmk_allocate_region() {
     // @note: this sucks, vma_rewrite_common() allocates regions while already holding the address space lock, which in our case, is the global address space
+    ipl_t ipl = ipl_raise(IPL_DISPATCH);
     bool lock_already_held = spinlock_is_held_by_self(&g_vmk_address_space_lock);
     if(!lock_already_held)
-        spinlock_no_dpc_lock(&g_vmk_address_space_lock);
-    spinlock_no_dpc_lock(&g_region_cache_lock);
+        spinlock_lock_at_dpc_level(&g_vmk_address_space_lock);
+    spinlock_lock_at_dpc_level(&g_region_cache_lock);
     if(g_region_cache.count == 0) {
-        spinlock_no_dpc_unlock(&g_region_cache_lock);
+        spinlock_unlock_from_dpc_level(&g_region_cache_lock);
 
         phys_addr_t page = pmm_alloc_page(PMM_FLAG_ZERO | PMM_FLAG_PANIC);
 
@@ -85,25 +88,26 @@ static vma_region_t* vmk_allocate_region() {
 
         vma_region_insert(&g_vmk_address_space, &region[0]);
 
-        spinlock_no_dpc_lock(&g_region_cache_lock);
+        spinlock_lock_at_dpc_level(&g_region_cache_lock);
         for(unsigned int i = 1; i < PAGE_SIZE_DEFAULT / sizeof(vma_region_t); i++) list_push(&g_region_cache, &region[i].region_cache_node);
     }
 
     list_node_t* node = list_pop(&g_region_cache);
-    spinlock_no_dpc_unlock(&g_region_cache_lock);
+    spinlock_unlock_from_dpc_level(&g_region_cache_lock);
     if(!lock_already_held)
-        spinlock_no_dpc_unlock(&g_vmk_address_space_lock);
+        spinlock_unlock_from_dpc_level(&g_vmk_address_space_lock);
+    ipl_lower(ipl);
     return CONTAINER_OF(node, vma_region_t, region_cache_node);
 }
 
 static void vmk_free_region(vma_region_t* region) {
-    spinlock_no_dpc_lock(&g_region_cache_lock);
+    ipl_t ipl = spinlock_lock(&g_region_cache_lock);
     list_push(&g_region_cache, &region->region_cache_node);
-    spinlock_no_dpc_unlock(&g_region_cache_lock);
+    spinlock_unlock(&g_region_cache_lock, ipl);
 }
 
 void vmk_init() {
-    g_vmk_address_space_lock = SPINLOCK_NO_DPC_INIT;
+    g_vmk_address_space_lock = SPINLOCK_INIT;
 
     g_vmk_address_space.lock = vmk_lock;
     g_vmk_address_space.unlock = vmk_unlock;

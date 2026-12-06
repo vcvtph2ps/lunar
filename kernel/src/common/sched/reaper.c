@@ -27,10 +27,10 @@ static void reaper_process_thread(thread_t* thread) {
         return;
     }
 
-    spinlock_no_dpc_lock(&process->thread_list_lock);
+    ipl_t ipl = spinlock_lock(&process->thread_list_lock);
     list_node_delete(&process->thread_list, &thread->list_node_process);
     bool last_thread = process->thread_list.count == 0;
-    spinlock_no_dpc_unlock(&process->thread_list_lock);
+    spinlock_unlock(&process->thread_list_lock, ipl);
 
     LOG_KTRC("reaper: processed thread %u of process %u (exit code %d, %zu threads left)\n", thread->tid, process->process_id, ATOMIC_LOAD(&thread->exit_code, ATOMIC_RELAXED), process->thread_list.count);
 

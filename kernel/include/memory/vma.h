@@ -112,8 +112,8 @@ typedef struct {
 
 typedef struct vma_ptm vma_ptm_t;
 
-typedef void (*vma_ptm_lock_callback)(vma_ptm_t* ptm);
-typedef void (*vma_ptm_unlock_callback)(vma_ptm_t* ptm);
+typedef ipl_t (*vma_ptm_lock_callback)(vma_ptm_t* ptm);
+typedef void (*vma_ptm_unlock_callback)(vma_ptm_t* ptm, ipl_t previous_ipl);
 typedef bool (*vma_ptm_is_locked_callback)(vma_ptm_t* ptm);
 
 struct vma_ptm {
@@ -124,8 +124,8 @@ struct vma_ptm {
     phys_addr_t top_level_page_table;
 };
 
-typedef void (*vma_lock_callback)(vma_address_space_t* as);
-typedef void (*vma_unlock_callback)(vma_address_space_t* as);
+typedef ipl_t (*vma_lock_callback)(vma_address_space_t* as);
+typedef void (*vma_unlock_callback)(vma_address_space_t* as, ipl_t previous_ipl);
 typedef bool (*vma_is_locked_callback)(vma_address_space_t* as);
 typedef vma_region_t* (*vma_allocate_region_callback)();
 typedef void (*vma_free_region_callback)(vma_region_t* region);

@@ -36,7 +36,7 @@ typedef struct {
 } tty_mode_t;
 
 typedef struct tty {
-    lock_t lock;
+    spinlock_t lock;
     wait_obj_t wait_obj;
     /// @brief Stay signalled after input becomes readable
     poll_head_t poll_head;

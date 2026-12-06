@@ -44,12 +44,12 @@ struct slab_cache {
 
     list_node_t list_node;
 
-    spinlock_no_dpc_t slab_lock;
+    spinlock_t slab_lock;
     list_t slab_full_list;
     list_t slab_partial_list;
     slab_t* slab_empty;
 
-    spinlock_no_dpc_t magazine_lock;
+    spinlock_t magazine_lock;
     list_t magazine_full_list;
     list_t magazine_empty_list;
 

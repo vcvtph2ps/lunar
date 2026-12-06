@@ -349,7 +349,7 @@ void vma_rewrite_common(vma_address_space_t* address_space, void* address, size_
     assert(length % PAGE_SIZE_DEFAULT == 0);
     assert(segment_in_bounds((uintptr_t) address, length, address_space->start, address_space->end));
 
-    address_space->lock(address_space);
+    ipl_t ipl = address_space->lock(address_space);
 
     uintptr_t current_address = (uintptr_t) address;
 
@@ -462,7 +462,7 @@ void vma_rewrite_common(vma_address_space_t* address_space, void* address, size_
 
     r_skip:
     }
-    address_space->unlock(address_space);
+    address_space->unlock(address_space, ipl);
 }
 
 
@@ -500,13 +500,13 @@ void* vma_map_common(
     }
 
     vma_region_t* region = address_space->allocate_region();
-    address_space->lock(address_space);
+    ipl_t ipl = address_space->lock(address_space);
 
     if(!(flags & VMA_FLAG_FIXED)) {
         bool result = vma_find_hole(address_space, address, length, align, &address);
         if(!result) {
             address_space->free_region(region);
-            address_space->unlock(address_space);
+            address_space->unlock(address_space, ipl);
             return nullptr;
         }
     }
@@ -543,13 +543,13 @@ void* vma_map_common(
     if(!region->dynamically_backed) {
         if(!region_map(region, region->base, region->length)) {
             address_space->free_region(region);
-            address_space->unlock(address_space);
+            address_space->unlock(address_space, ipl);
             return nullptr;
         }
     }
 
     vma_region_insert(address_space, region);
-    address_space->unlock(address_space);
+    address_space->unlock(address_space, ipl);
     return (void*) address;
 }
 
@@ -558,7 +558,7 @@ static void unmap_object_in_address_space(vma_address_space_t* address_space, vf
     if(address_space == nullptr)
         return;
 
-    address_space->lock(address_space);
+    ipl_t ipl = address_space->lock(address_space);
 
     rb_node_t* node = rb_find_first(&address_space->regions_tree);
     while(node != nullptr) {
@@ -578,7 +578,7 @@ static void unmap_object_in_address_space(vma_address_space_t* address_space, vf
         region_unmap(region, vaddr, region_end - unmap_start);
     }
 
-    address_space->unlock(address_space);
+    address_space->unlock(address_space, ipl);
 }
 
 void vma_unmap_file_range(vfs_page_cache_object_t* object, size_t offset) {
@@ -587,13 +587,42 @@ void vma_unmap_file_range(vfs_page_cache_object_t* object, size_t offset) {
 
     assert(offset % PAGE_SIZE_DEFAULT == 0);
 
-    /// Holding the process list lock keeps every listed process (and its address space) alive while we walk it.
-    spinlock_lock(&g_process_list_lock);
+    /// An address space lock can sleep, so we must not hold the process list lock while taking it
+    size_t count = 0;
+    size_t capacity = 8;
+    process_t** processes = heap_alloc(capacity * sizeof(process_t*));
+    if(processes == nullptr) {
+        return;
+    }
+
+    ipl_t ipl = spinlock_lock(&g_process_list_lock);
     LIST_FOR_EACH(&g_process_list, node) {
         process_t* process = CONTAINER_OF(node, process_t, list_node_global);
-        unmap_object_in_address_space(process->address_space, object, offset);
+        process_t* ref = process_try_ref(process);
+        if(ref == nullptr) {
+            continue;
+        }
+
+        if(count == capacity) {
+            process_t** grown = heap_realloc(processes, capacity * sizeof(process_t*), capacity * 2 * sizeof(process_t*));
+            if(grown == nullptr) {
+                process_deref(ref);
+                break;
+            }
+            processes = grown;
+            capacity *= 2;
+        }
+
+        processes[count++] = ref;
     }
-    spinlock_unlock(&g_process_list_lock);
+    spinlock_unlock(&g_process_list_lock, ipl);
+
+    for(size_t i = 0; i < count; i++) {
+        unmap_object_in_address_space(processes[i]->address_space, object, offset);
+        process_deref(processes[i]);
+    }
+
+    heap_free(processes, capacity * sizeof(process_t*));
 }
 
 

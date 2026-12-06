@@ -20,6 +20,8 @@ bool lock_is_held_by_current_thread(const lock_t* lock) {
 }
 
 void lock_acquire(lock_t* lock) {
+    assert(ipl_read() == IPL_PASSIVE && "sleeping locks may only be acquired at IPL_PASSIVE");
+
     ipl_t ipl = ipl_ensure(IPL_DISPATCH);
     if(EXPECT_LIKELY(try_lock(lock))) {
         ATOMIC_STORE(&lock->owner, sched_arch_thread_current(), ATOMIC_RELAXED);
@@ -56,6 +58,7 @@ void lock_acquire(lock_t* lock) {
 
 void lock_release(lock_t* lock) {
     assert(lock_is_held_by_current_thread(lock) && "lock is not held by the current thread");
+    assert(ipl_read() == IPL_PASSIVE && "sleeping locks may only be released at IPL_PASSIVE");
     ATOMIC_STORE(&lock->owner, nullptr, ATOMIC_RELAXED);
 
     ipl_t ipl = ipl_ensure(IPL_DISPATCH);

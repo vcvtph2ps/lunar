@@ -34,13 +34,13 @@ void signal_process(process_t* process, int signal_number, uapi_signal_info_t* i
     /// A process directed signal is delivered to a single thread
     /// we pick first one that does not block it
     uapi_signal_set_t signal_set = signal_mask_set(0, signal_number);
-    spinlock_no_dpc_lock(&process->thread_list_lock);
+    ipl_t ipl = spinlock_lock(&process->thread_list_lock);
     LIST_FOR_EACH(&process->thread_list, node) {
         thread_t* thread = CONTAINER_OF(node, thread_t, list_node_process);
 
-        spinlock_lock(&thread->signal.lock);
+        ipl_t ipl = spinlock_lock(&thread->signal.lock);
         bool blocked = (thread->signal.masked_signal_set & signal_set) != 0;
-        spinlock_unlock(&thread->signal.lock);
+        spinlock_unlock(&thread->signal.lock, ipl);
 
         if(blocked) {
             continue;
@@ -49,7 +49,7 @@ void signal_process(process_t* process, int signal_number, uapi_signal_info_t* i
         sched_thread_interrupt(thread);
         break;
     }
-    spinlock_no_dpc_unlock(&process->thread_list_lock);
+    spinlock_unlock(&process->thread_list_lock, ipl);
 }
 
 void signal_thread(thread_t* thread, int signal_number, uapi_signal_info_t* info) {
@@ -76,9 +76,9 @@ bool signal_deliver_pending(arch_interrupt_frame_t* frame) {
     ATOMIC_STORE(&current_thread->interrupted, false, ATOMIC_RELAXED);
 
     uapi_signal_handler_t handler;
-    spinlock_lock(&process->signal_handler.lock);
+    ipl_t ipl = spinlock_lock(&process->signal_handler.lock);
     handler = process->signal_handler.handlers[signal_number];
-    spinlock_unlock(&process->signal_handler.lock);
+    spinlock_unlock(&process->signal_handler.lock, ipl);
 
     if(handler.handler == (uintptr_t) UAPI_SIGNAL_IGNORE) {
         return false;
@@ -93,14 +93,14 @@ bool signal_deliver_pending(arch_interrupt_frame_t* frame) {
     signal_arch_setup_frame(frame, &signal_info, &handler);
 
     /// the signal being handled is blocked for the duration of the handler unless SA_NODEFER is set, along with every signal in the handler's mask. sigreturn restores the previous mask.
-    spinlock_lock(&current_thread->signal.lock);
+    ipl_t signal_ipl = spinlock_lock(&current_thread->signal.lock);
     uapi_signal_set_t new_mask = current_thread->signal.masked_signal_set;
     if(!(handler.flags & UAPI_SIGNAL_FLAG_NODEFER)) {
         new_mask = signal_mask_set(new_mask, signal_number);
     }
     new_mask |= signal_mask_sanitize(handler.mask);
     current_thread->signal.masked_signal_set = new_mask;
-    spinlock_unlock(&current_thread->signal.lock);
+    spinlock_unlock(&current_thread->signal.lock, signal_ipl);
 
     return true;
 }

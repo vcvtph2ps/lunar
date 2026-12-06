@@ -49,18 +49,18 @@ static size_t tty_output_queue_free(const tty_output_queue_t* queue) {
 }
 
 static bool tty_output_queue_empty(tty_output_queue_t* queue) {
-    spinlock_lock(&queue->lock);
+    ipl_t ipl = spinlock_lock(&queue->lock);
     bool empty = queue->head == queue->tail;
-    spinlock_unlock(&queue->lock);
+    spinlock_unlock(&queue->lock, ipl);
     return empty;
 }
 
 static void tty_output_queue_put(tty_output_queue_t* queue, const uint8_t* src, size_t len) {
     while(len != 0) {
-        spinlock_lock(&queue->lock);
+        ipl_t ipl = spinlock_lock(&queue->lock);
         size_t free = tty_output_queue_free(queue);
         if(free == 0) {
-            spinlock_unlock(&queue->lock);
+            spinlock_unlock(&queue->lock, ipl);
             sched_wait_single(&queue->space, UINT64_MAX);
             continue;
         }
@@ -77,7 +77,7 @@ static void tty_output_queue_put(tty_output_queue_t* queue, const uint8_t* src, 
         }
 
         queue->tail = (queue->tail + count) % TTY_OUTPUT_QUEUE_SIZE;
-        spinlock_unlock(&queue->lock);
+        spinlock_unlock(&queue->lock, ipl);
 
         wait_obj_signal(&queue->data_available, 1);
         src += count;
@@ -86,9 +86,9 @@ static void tty_output_queue_put(tty_output_queue_t* queue, const uint8_t* src, 
 }
 
 static bool tty_output_queue_try_put(tty_output_queue_t* queue, const uint8_t* src, size_t len) {
-    spinlock_lock(&queue->lock);
+    ipl_t ipl = spinlock_lock(&queue->lock);
     if(tty_output_queue_free(queue) < len) {
-        spinlock_unlock(&queue->lock);
+        spinlock_unlock(&queue->lock, ipl);
         return false;
     }
 
@@ -103,16 +103,16 @@ static bool tty_output_queue_try_put(tty_output_queue_t* queue, const uint8_t* s
     }
 
     queue->tail = (queue->tail + len) % TTY_OUTPUT_QUEUE_SIZE;
-    spinlock_unlock(&queue->lock);
+    spinlock_unlock(&queue->lock, ipl);
 
     wait_obj_signal(&queue->data_available, 1);
     return true;
 }
 
 static size_t tty_output_queue_get(tty_output_queue_t* queue, uint8_t* dst, size_t max) {
-    spinlock_lock(&queue->lock);
+    ipl_t ipl = spinlock_lock(&queue->lock);
     if(queue->head == queue->tail) {
-        spinlock_unlock(&queue->lock);
+        spinlock_unlock(&queue->lock, ipl);
         return 0;
     }
 
@@ -130,7 +130,7 @@ static size_t tty_output_queue_get(tty_output_queue_t* queue, uint8_t* dst, size
 
     queue->head = (queue->head + count) % TTY_OUTPUT_QUEUE_SIZE;
     bool empty = queue->head == queue->tail;
-    spinlock_unlock(&queue->lock);
+    spinlock_unlock(&queue->lock, ipl);
 
     wait_obj_signal(&queue->space, 1);
     if(empty) {

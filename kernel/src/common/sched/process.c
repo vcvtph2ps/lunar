@@ -38,23 +38,23 @@ void process_free_id(uint32_t id) {
 }
 
 process_t* process_find_by_id(uint32_t id) {
-    spinlock_lock(&g_process_list_lock);
+    ipl_t ipl = spinlock_lock(&g_process_list_lock);
     LIST_FOR_EACH(&g_process_list, node) {
         process_t* process = CONTAINER_OF(node, process_t, list_node_global);
         if(process->process_id == id) {
             process = process_try_ref(process);
-            spinlock_unlock(&g_process_list_lock);
+            spinlock_unlock(&g_process_list_lock, ipl);
             return process;
         }
     }
-    spinlock_unlock(&g_process_list_lock);
+    spinlock_unlock(&g_process_list_lock, ipl);
     return nullptr;
 }
 
 thread_t* process_find_thread_by_id(process_t* process, uint32_t tid) {
     thread_t* found = nullptr;
 
-    spinlock_no_dpc_lock(&process->thread_list_lock);
+    ipl_t ipl = spinlock_lock(&process->thread_list_lock);
     LIST_FOR_EACH(&process->thread_list, node) {
         thread_t* thread = CONTAINER_OF(node, thread_t, list_node_process);
         if(thread->tid == tid) {
@@ -62,27 +62,27 @@ thread_t* process_find_thread_by_id(process_t* process, uint32_t tid) {
             break;
         }
     }
-    spinlock_no_dpc_unlock(&process->thread_list_lock);
+    spinlock_unlock(&process->thread_list_lock, ipl);
 
     return found;
 }
 
 /// @brief Links a process into the global process list used for pid lookups
 static void process_global_list_insert(process_t* process) {
-    spinlock_lock(&g_process_list_lock);
+    ipl_t ipl = spinlock_lock(&g_process_list_lock);
     process->in_global_list = true;
     list_push(&g_process_list, &process->list_node_global);
-    spinlock_unlock(&g_process_list_lock);
+    spinlock_unlock(&g_process_list_lock, ipl);
 }
 
 /// @brief Unlinks a process from the global process list. Safe to call if it was never linked
 static void process_global_list_remove(process_t* process) {
-    spinlock_lock(&g_process_list_lock);
+    ipl_t ipl = spinlock_lock(&g_process_list_lock);
     if(process->in_global_list) {
         process->in_global_list = false;
         list_node_delete(&g_process_list, &process->list_node_global);
     }
-    spinlock_unlock(&g_process_list_lock);
+    spinlock_unlock(&g_process_list_lock, ipl);
 }
 
 /// @brief Frees every resource owned by a process. Only called once its reference count reaches zero
@@ -134,14 +134,14 @@ void process_deref(process_t* process) {
 static void process_init_common(process_t* process) {
     ATOMIC_STORE(&process->ref_count, 1, ATOMIC_RELAXED);
     process->in_global_list = false;
-    process->children_lock = SPINLOCK_NO_DPC_INIT;
+    process->children_lock = SPINLOCK_INIT;
     process->children_list = LIST_INIT;
     process->child_exit_event = WAIT_OBJ_INIT_SYNCHRONIZATION();
-    process->thread_list_lock = SPINLOCK_NO_DPC_INIT;
+    process->thread_list_lock = SPINLOCK_INIT;
     process->thread_list = LIST_INIT;
 
     memory_zero(&process->status, sizeof(process_status_t));
-    process->status.lock = SPINLOCK_NO_DPC_INIT;
+    process->status.lock = SPINLOCK_INIT;
     process->status.state = PROCESS_RUNNING;
 }
 
@@ -150,9 +150,9 @@ process_t* process_fork(process_t* parent) {
     process_init_common(process);
 
     /// Signal handlers are inherited across fork
-    spinlock_lock(&parent->signal_handler.lock);
+    ipl_t ipl = spinlock_lock(&parent->signal_handler.lock);
     memory_copy(process->signal_handler.handlers, parent->signal_handler.handlers, sizeof(parent->signal_handler.handlers));
-    spinlock_unlock(&parent->signal_handler.lock);
+    spinlock_unlock(&parent->signal_handler.lock, ipl);
 
     process->parent = parent;
     process->parent_process_id = parent->process_id;
@@ -180,9 +180,9 @@ process_t* process_fork(process_t* parent) {
 
     /// Register with the parent so that it can wait on us. The parent's children list holds a reference
     process_ref(process);
-    spinlock_no_dpc_lock(&parent->children_lock);
+    ipl = spinlock_lock(&parent->children_lock);
     list_push_back(&parent->children_list, &process->list_node_sibling);
-    spinlock_no_dpc_unlock(&parent->children_lock);
+    spinlock_unlock(&parent->children_lock, ipl);
 
     process_global_list_insert(process);
 
@@ -264,7 +264,7 @@ bool process_exec_from_file(process_t* current, vfs_node_t* node, const ldr_proc
 
     thread_t* current_thread = sched_arch_thread_current();
 
-    spinlock_no_dpc_lock(&current->thread_list_lock);
+    ipl_t ipl = spinlock_lock(&current->thread_list_lock);
     size_t sibling_count = current->thread_list.count - 1;
     size_t sibling_capacity = MATH_MAX(sibling_count, 1);
     wait_obj_t** thread_wait_objs = __builtin_alloca(sizeof(wait_obj_t*) * sibling_capacity);
@@ -282,7 +282,7 @@ bool process_exec_from_file(process_t* current, vfs_node_t* node, const ldr_proc
         }
     }
 
-    spinlock_no_dpc_unlock(&current->thread_list_lock);
+    spinlock_unlock(&current->thread_list_lock, ipl);
     sched_wait_multiple(thread_wait_objs, sibling_count, WAIT_OBJ_WAIT_ALL, UINT64_MAX);
 
     for(size_t k = 0; k < sibling_count; k++) {
@@ -322,11 +322,11 @@ void process_kill(process_t* process, process_status_state_t state, int32_t exit
 
     thread_t* current = sched_arch_thread_current();
 
-    spinlock_no_dpc_lock(&process->status.lock);
+    ipl_t ipl = spinlock_lock(&process->status.lock);
 
     /// The process is already on its way out
     if(process->status.state != PROCESS_RUNNING) {
-        spinlock_no_dpc_unlock(&process->status.lock);
+        spinlock_unlock(&process->status.lock, ipl);
         if(current->process == process) {
             sched_terminate_current_thread();
         }
@@ -340,10 +340,10 @@ void process_kill(process_t* process, process_status_state_t state, int32_t exit
         default:                 ASSERT_UNREACHABLE();
     }
     LOG_KTRC("process %u was killed\n", process->process_id);
-    spinlock_no_dpc_unlock(&process->status.lock);
+    spinlock_unlock(&process->status.lock, ipl);
 
     /// Kill every thread of this process
-    spinlock_no_dpc_lock(&process->thread_list_lock);
+    ipl = spinlock_lock(&process->thread_list_lock);
     LIST_FOR_EACH(&process->thread_list, node) {
         thread_t* thread = CONTAINER_OF(node, thread_t, list_node_process);
 
@@ -354,7 +354,7 @@ void process_kill(process_t* process, process_status_state_t state, int32_t exit
 
         sched_thread_kill(thread);
     }
-    spinlock_no_dpc_unlock(&process->thread_list_lock);
+    spinlock_unlock(&process->thread_list_lock, ipl);
 
     /// fds are closed when the process exits
     if(process->fd_store != nullptr) {

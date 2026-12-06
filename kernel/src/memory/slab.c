@@ -8,7 +8,7 @@
 #include <memory/slab.h>
 #include <memory/vmk.h>
 
-static spinlock_no_dpc_t g_slab_caches_lock = SPINLOCK_NO_DPC_INIT;
+static spinlock_t g_slab_caches_lock = SPINLOCK_INIT;
 static list_t g_slab_caches = LIST_INIT;
 
 static slab_cache_t g_alloc_cache;
@@ -61,9 +61,9 @@ static void* slab_cache_alloc_from_slab_lockless(slab_cache_t* cache) {
             list_push(&cache->slab_partial_list, &cache->slab_empty->list_node);
             cache->slab_empty = nullptr;
         } else {
-            spinlock_no_dpc_unlock(&cache->slab_lock);
+            spinlock_unlock_from_dpc_level(&cache->slab_lock);
             slab_t* new_slab = slab_cache_create_slab(cache);
-            spinlock_no_dpc_lock(&cache->slab_lock);
+            spinlock_lock_at_dpc_level(&cache->slab_lock);
             if(new_slab == nullptr) {
                 return nullptr;
             }
@@ -87,25 +87,25 @@ static void* slab_cache_alloc_from_slab_lockless(slab_cache_t* cache) {
 }
 
 static void* slab_cache_alloc_from_slab(slab_cache_t* cache) {
-    spinlock_no_dpc_lock(&cache->slab_lock);
+    ipl_t ipl = spinlock_lock(&cache->slab_lock);
     void* object = slab_cache_alloc_from_slab_lockless(cache);
-    spinlock_no_dpc_unlock(&cache->slab_lock);
+    spinlock_unlock(&cache->slab_lock, ipl);
     return object;
 }
 
 static size_t slab_cache_alloc_many_from_slab(slab_cache_t* cache, void** objects, size_t object_count) {
-    spinlock_no_dpc_lock(&cache->slab_lock);
+    ipl_t ipl = spinlock_lock(&cache->slab_lock);
 
     for(size_t i = 0; i < object_count; i++) {
         void* object = slab_cache_alloc_from_slab_lockless(cache);
         objects[i] = object;
         if(object == nullptr) {
-            spinlock_no_dpc_unlock(&cache->slab_lock);
+            spinlock_unlock(&cache->slab_lock, ipl);
             return i;
         }
     }
 
-    spinlock_no_dpc_unlock(&cache->slab_lock);
+    spinlock_unlock(&cache->slab_lock, ipl);
     return object_count;
 }
 
@@ -137,19 +137,19 @@ static void slab_cache_free_to_slab_lockless(slab_cache_t* cache, void* object) 
 }
 
 static void slab_cache_free_to_slab(slab_cache_t* cache, void* object) {
-    spinlock_no_dpc_lock(&cache->slab_lock);
+    ipl_t ipl = spinlock_lock(&cache->slab_lock);
     slab_cache_free_to_slab_lockless(cache, object);
-    spinlock_no_dpc_unlock(&cache->slab_lock);
+    spinlock_unlock(&cache->slab_lock, ipl);
 }
 
 static void slab_cache_free_many_to_slab(slab_cache_t* cache, void** objects, size_t object_count) {
-    spinlock_no_dpc_lock(&cache->slab_lock);
+    ipl_t ipl = spinlock_lock(&cache->slab_lock);
 
     for(size_t i = 0; i < object_count; i++) {
         slab_cache_free_to_slab_lockless(cache, objects[i]);
     }
 
-    spinlock_no_dpc_unlock(&cache->slab_lock);
+    spinlock_unlock(&cache->slab_lock, ipl);
 }
 
 static slab_magazine_t* slab_cache_create_magazine(slab_cache_t* cache, bool full) {
@@ -250,20 +250,20 @@ slab_cache_t* slab_cache_create(const char* name, size_t object_size, size_t ali
     /// Disable cpu caching for large objects
     cache->cpu_cached = (object_align <= PAGE_SIZE_DEFAULT) && (slab_cache_object_count(cache) >= SLAB_MAGAZINE_SIZE / 4);
 
-    cache->slab_lock = SPINLOCK_NO_DPC_INIT;
+    cache->slab_lock = SPINLOCK_INIT;
     cache->slab_full_list = LIST_INIT;
     cache->slab_partial_list = LIST_INIT;
     cache->slab_empty = nullptr;
 
-    cache->magazine_lock = SPINLOCK_NO_DPC_INIT;
+    cache->magazine_lock = SPINLOCK_INIT;
     cache->magazine_full_list = LIST_INIT;
     cache->magazine_empty_list = LIST_INIT;
 
     memory_zero(cache->cpu_caches, g_init_boot_info->core_count * sizeof(cache->cpu_caches[0]));
 
-    spinlock_no_dpc_lock(&g_slab_caches_lock);
+    ipl_t ipl = spinlock_lock(&g_slab_caches_lock);
     list_push(&g_slab_caches, &cache->list_node);
-    spinlock_no_dpc_unlock(&g_slab_caches_lock);
+    spinlock_unlock(&g_slab_caches_lock, ipl);
 
     if(cache->cpu_cached) {
         for(size_t i = 0; i < SLAB_MAGAZINE_EXTRA; i++) {
@@ -301,9 +301,10 @@ void slab_cache_destroy(slab_cache_t* cache) {
         return;
     }
 
-    spinlock_no_dpc_lock(&g_slab_caches_lock);
+    ipl_t ipl = ipl_raise(IPL_DISPATCH);
+    spinlock_lock_at_dpc_level(&g_slab_caches_lock);
     list_node_delete(&g_slab_caches, &cache->list_node);
-    spinlock_no_dpc_unlock(&g_slab_caches_lock);
+    spinlock_unlock_from_dpc_level(&g_slab_caches_lock);
 
     if(cache->cpu_cached) {
         for(size_t i = 0; i < g_init_boot_info->core_count; i++) {
@@ -317,7 +318,7 @@ void slab_cache_destroy(slab_cache_t* cache) {
         }
     }
 
-    spinlock_no_dpc_lock(&cache->magazine_lock);
+    spinlock_lock_at_dpc_level(&cache->magazine_lock);
     while(cache->magazine_full_list.count > 0) {
         slab_magazine_t* magazine = CONTAINER_OF(list_pop_front(&cache->magazine_full_list), slab_magazine_t, list_node);
         slab_cache_destroy_magazine(cache, magazine);
@@ -326,34 +327,34 @@ void slab_cache_destroy(slab_cache_t* cache) {
         slab_magazine_t* magazine = CONTAINER_OF(list_pop_front(&cache->magazine_empty_list), slab_magazine_t, list_node);
         slab_cache_destroy_magazine(cache, magazine);
     }
-    spinlock_no_dpc_unlock(&cache->magazine_lock);
+    spinlock_unlock_from_dpc_level(&cache->magazine_lock);
 
-    spinlock_no_dpc_lock(&cache->slab_lock);
+    spinlock_lock_at_dpc_level(&cache->slab_lock);
     assert(cache->slab_full_list.count == 0 && "cannot destroy a cache with full slabs");
     assert(cache->slab_partial_list.count == 0 && "cannot destroy a cache with partial slabs");
     if(cache->slab_empty != nullptr) {
         slab_cache_destroy_slab(cache, cache->slab_empty);
         cache->slab_empty = nullptr;
     }
-    spinlock_no_dpc_unlock(&cache->slab_lock);
-
+    spinlock_unlock_from_dpc_level(&cache->slab_lock);
+    ipl_lower(ipl);
     slab_cache_free(&g_alloc_cache, cache);
 }
 
 void slab_reclaim() {
-    spinlock_no_dpc_lock(&g_slab_caches_lock);
+    ipl_t ipl = spinlock_lock(&g_slab_caches_lock);
     LIST_FOR_EACH(&g_slab_caches, node) {
         slab_cache_t* cache = CONTAINER_OF(node, slab_cache_t, list_node);
-        spinlock_no_dpc_lock(&cache->slab_lock);
+        ipl_t ipl = spinlock_lock(&cache->slab_lock);
         slab_t* slab = cache->slab_empty;
         cache->slab_empty = nullptr;
-        spinlock_no_dpc_unlock(&cache->slab_lock);
+        spinlock_unlock(&cache->slab_lock, ipl);
 
         if(slab != nullptr) {
             slab_cache_destroy_slab(cache, slab);
         }
     }
-    spinlock_no_dpc_unlock(&g_slab_caches_lock);
+    spinlock_unlock(&g_slab_caches_lock, ipl);
 }
 
 void* slab_cache_alloc(slab_cache_t* cache) {
@@ -369,19 +370,20 @@ void* slab_cache_alloc(slab_cache_t* cache) {
         ipl_lower(ipl);
         return ptr;
     }
-    spinlock_no_dpc_lock(&cache->magazine_lock);
+
+    spinlock_lock_at_dpc_level(&cache->magazine_lock);
 
     if(cache->magazine_full_list.count != 0) {
         list_push(&cache->magazine_empty_list, &cc->secondary->list_node);
         cc->secondary = cc->primary;
         cc->primary = CONTAINER_OF(list_pop_front(&cache->magazine_full_list), slab_magazine_t, list_node);
-        spinlock_no_dpc_unlock(&cache->magazine_lock);
+        spinlock_unlock_from_dpc_level(&cache->magazine_lock);
         ptr = cc->primary->objects[--cc->primary->rounds];
         ipl_lower(ipl);
         return ptr;
     }
 
-    spinlock_no_dpc_unlock(&cache->magazine_lock);
+    spinlock_unlock_from_dpc_level(&cache->magazine_lock);
 
     size_t count = slab_cache_alloc_many_from_slab(cache, cc->primary->objects, SLAB_MAGAZINE_SIZE);
     cc->primary->rounds = count;
@@ -411,20 +413,20 @@ void slab_cache_free(slab_cache_t* cache, void* ptr) {
         return;
     }
 
-    spinlock_no_dpc_lock(&cache->magazine_lock);
+    spinlock_lock_at_dpc_level(&cache->magazine_lock);
 
     if(cache->magazine_empty_list.count != 0) {
         list_push(&cache->magazine_full_list, &cc->secondary->list_node);
         cc->secondary = cc->primary;
         cc->primary = CONTAINER_OF(list_pop_front(&cache->magazine_empty_list), slab_magazine_t, list_node);
-        spinlock_no_dpc_unlock(&cache->magazine_lock);
+        spinlock_unlock_from_dpc_level(&cache->magazine_lock);
 
         cc->primary->objects[cc->primary->rounds++] = ptr;
         ipl_lower(ipl);
         return;
     }
 
-    spinlock_no_dpc_unlock(&cache->magazine_lock);
+    spinlock_unlock_from_dpc_level(&cache->magazine_lock);
 
 
     slab_cache_free_many_to_slab(cache, cc->secondary->objects, cc->secondary->rounds);
@@ -445,11 +447,11 @@ void slab_init() {
                                      .object_align = ALIGN_UP(cache_object_size, alignof(slab_cache_t)),
                                      .slab_size = PAGE_SIZE_DEFAULT * 4,
                                      .slab_align = PAGE_SIZE_DEFAULT * 4,
-                                     .slab_lock = SPINLOCK_NO_DPC_INIT,
+                                     .slab_lock = SPINLOCK_INIT,
                                      .slab_full_list = LIST_INIT,
                                      .slab_partial_list = LIST_INIT,
                                      .slab_empty = nullptr,
-                                     .magazine_lock = SPINLOCK_NO_DPC_INIT,
+                                     .magazine_lock = SPINLOCK_INIT,
                                      .magazine_full_list = LIST_INIT,
                                      .magazine_empty_list = LIST_INIT,
                                      .cpu_cached = false };
@@ -460,11 +462,11 @@ void slab_init() {
                                         .object_align = ALIGN_UP(magazine_object_size, alignof(slab_magazine_t)),
                                         .slab_size = PAGE_SIZE_DEFAULT * 2,
                                         .slab_align = PAGE_SIZE_DEFAULT * 2,
-                                        .slab_lock = SPINLOCK_NO_DPC_INIT,
+                                        .slab_lock = SPINLOCK_INIT,
                                         .slab_full_list = LIST_INIT,
                                         .slab_partial_list = LIST_INIT,
                                         .slab_empty = nullptr,
-                                        .magazine_lock = SPINLOCK_NO_DPC_INIT,
+                                        .magazine_lock = SPINLOCK_INIT,
                                         .magazine_full_list = LIST_INIT,
                                         .magazine_empty_list = LIST_INIT,
                                         .cpu_cached = false };

@@ -102,7 +102,7 @@ static syscall_ret_t syscall_proc_sig_action(syscall_args_t* argument_data, int3
         vma_copy_from(&new_action, process->address_space, (uintptr_t) new_action_ptr, sizeof(uapi_signal_handler_t));
     }
 
-    spinlock_lock(&process->signal_handler.lock);
+    ipl_t ipl = spinlock_lock(&process->signal_handler.lock);
 
     if(old_action_ptr != nullptr) {
         memory_copy(&old_action, &process->signal_handler.handlers[signal_number], sizeof(uapi_signal_handler_t));
@@ -112,7 +112,7 @@ static syscall_ret_t syscall_proc_sig_action(syscall_args_t* argument_data, int3
         memory_copy(&process->signal_handler.handlers[signal_number], &new_action, sizeof(uapi_signal_handler_t));
     }
 
-    spinlock_unlock(&process->signal_handler.lock);
+    spinlock_unlock(&process->signal_handler.lock, ipl);
 
     if(old_action_ptr != nullptr) {
         vma_copy_to(process->address_space, (uintptr_t) old_action_ptr, &old_action, sizeof(uapi_signal_handler_t));
@@ -151,7 +151,7 @@ static syscall_ret_t syscall_proc_sig_mask(syscall_args_t* argument_data, int32_
         new_set = signal_mask_sanitize(new_set);
     }
 
-    spinlock_lock(&thread->signal.lock);
+    ipl_t ipl = spinlock_lock(&thread->signal.lock);
     uapi_signal_set_t old_set = thread->signal.masked_signal_set;
 
     if(set_ptr != nullptr) {
@@ -163,7 +163,7 @@ static syscall_ret_t syscall_proc_sig_mask(syscall_args_t* argument_data, int32_
         LOG_UTRC("old=0x%lx, new=0x%lx\n", new_set, thread->signal.masked_signal_set);
     }
 
-    spinlock_unlock(&thread->signal.lock);
+    spinlock_unlock(&thread->signal.lock, ipl);
 
     if(retrieve_ptr != nullptr) {
         vma_copy_to(thread->process->address_space, (uintptr_t) retrieve_ptr, &old_set, sizeof(uapi_signal_set_t));
@@ -204,13 +204,13 @@ static syscall_ret_t syscall_proc_sig_send_simple(syscall_args_t* argument_data,
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_SEARCH);
     }
 
-    spinlock_no_dpc_lock(&target_process->status.lock);
+    ipl_t ipl = spinlock_lock(&target_process->status.lock);
     if(target_process->status.state != PROCESS_RUNNING) {
-        spinlock_no_dpc_unlock(&target_process->status.lock);
+        spinlock_unlock(&target_process->status.lock, ipl);
         process_deref(target_process);
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_SEARCH);
     }
-    spinlock_no_dpc_unlock(&target_process->status.lock);
+    spinlock_unlock(&target_process->status.lock, ipl);
 
     // @todo: permission checks
 
@@ -260,11 +260,11 @@ static syscall_ret_t syscall_proc_sig_send_return(syscall_args_t* argument_data)
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_FAULT);
     }
 
-    spinlock_lock(&thread->signal.lock);
+    ipl_t ipl = spinlock_lock(&thread->signal.lock);
 
     /// restore the signal mask that was in place before the handler ran
     thread->signal.masked_signal_set = signal_mask_sanitize(context.sigmask);
-    spinlock_unlock(&thread->signal.lock);
+    spinlock_unlock(&thread->signal.lock, ipl);
 
     /// restores the interrupted context and jumps back to it
     signal_arch_restore_frame(&context);

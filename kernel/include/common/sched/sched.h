@@ -11,7 +11,7 @@ struct scheduler {
     ATOMIC bool yield_pending;
     bool threaded;
 
-    spinlock_no_dpc_t lock;
+    spinlock_t lock;
     list_t run_queue;
     thread_t* idle_thread;
 };

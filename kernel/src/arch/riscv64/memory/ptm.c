@@ -86,7 +86,7 @@ static bool ptm_map_internal(vma_address_space_t* address_space, virt_addr_t vad
 
     if(!prot.read)
         LOG_WARN("Mapping with no read permission is not supported, ignoring\n");
-    ptm_internal_acquire_lock(&address_space->ptm);
+    ipl_t ipl = ptm_internal_acquire_lock(&address_space->ptm);
 
     arch_pte_entry_t* top = (arch_pte_entry_t*) PTM_TO_HHDM(address_space->ptm.top_level_page_table);
     for(size_t i = 0; i < length;) {
@@ -97,14 +97,14 @@ static bool ptm_map_internal(vma_address_space_t* address_space, virt_addr_t vad
             cursize = ARCH_PAGE_SIZE_1G;
 
         if(!map_page(top, vaddr + i, paddr + i, cursize, prot, cache, privilege, global, no_pagedb)) {
-            ptm_internal_release_lock(&address_space->ptm);
+            ptm_internal_release_lock(&address_space->ptm, ipl);
             return false;
         }
         i += cursize;
     }
 
     ptm_flush_tlb(vaddr, length);
-    ptm_internal_release_lock(&address_space->ptm);
+    ptm_internal_release_lock(&address_space->ptm, ipl);
     return true;
 }
 
@@ -126,7 +126,7 @@ bool ptm_rewrite(vma_address_space_t* address_space, uintptr_t vaddr, size_t len
     assert(length % ARCH_PAGE_SIZE_4K == 0);
     ptm_assert_address_range(privilege, vaddr, length);
 
-    ptm_internal_acquire_lock(&address_space->ptm);
+    ipl_t ipl = ptm_internal_acquire_lock(&address_space->ptm);
 
     for(size_t i = 0; i < length;) {
         arch_pte_entry_t* top = (arch_pte_entry_t*) PTM_TO_HHDM(address_space->ptm.top_level_page_table);
@@ -148,7 +148,7 @@ bool ptm_rewrite(vma_address_space_t* address_space, uintptr_t vaddr, size_t len
             if((vaddr + i) % ps != 0 || length - i < ps) {
                 entry = pt_radix_break_large(table, index, level);
                 if(entry == 0) {
-                    ptm_internal_release_lock(&address_space->ptm);
+                    ptm_internal_release_lock(&address_space->ptm, ipl);
                     return false;
                 }
                 continue;
@@ -166,7 +166,7 @@ bool ptm_rewrite(vma_address_space_t* address_space, uintptr_t vaddr, size_t len
         .type = IPI_TLB_FLUSH,
         .tlb_flush = { .vaddr = vaddr, .length = length },
     });
-    ptm_internal_release_lock(&address_space->ptm);
+    ptm_internal_release_lock(&address_space->ptm, ipl);
     return true;
 }
 
@@ -175,7 +175,7 @@ void ptm_unmap(vma_address_space_t* address_space, uintptr_t vaddr, size_t lengt
     assert(length % ARCH_PAGE_SIZE_4K == 0);
     ptm_assert_address_range(address_space->is_user ? VMA_PRIVILEGE_USER : VMA_PRIVILEGE_KERNEL, vaddr, length);
 
-    ptm_internal_acquire_lock(&address_space->ptm);
+    ipl_t ipl = ptm_internal_acquire_lock(&address_space->ptm);
 
     for(size_t i = 0; i < length;) {
         arch_pte_entry_t* top = (arch_pte_entry_t*) PTM_TO_HHDM(address_space->ptm.top_level_page_table);
@@ -239,17 +239,17 @@ void ptm_unmap(vma_address_space_t* address_space, uintptr_t vaddr, size_t lengt
         .type = IPI_TLB_FLUSH,
         .tlb_flush = { .vaddr = vaddr, .length = length },
     });
-    ptm_internal_release_lock(&address_space->ptm);
+    ptm_internal_release_lock(&address_space->ptm, ipl);
 }
 
 bool ptm_physical(vma_address_space_t* address_space, uintptr_t vaddr, uintptr_t* paddr) {
     assert(address_space != nullptr);
     ptm_assert_address_range(address_space->is_user ? VMA_PRIVILEGE_USER : VMA_PRIVILEGE_KERNEL, vaddr, 1);
 
-    ptm_internal_acquire_lock(&address_space->ptm);
+    ipl_t ipl = ptm_internal_acquire_lock(&address_space->ptm);
     arch_pte_entry_t* top = (arch_pte_entry_t*) PTM_TO_HHDM(address_space->ptm.top_level_page_table);
     bool result = internal_ptm_physical(top, vaddr, paddr);
-    ptm_internal_release_lock(&address_space->ptm);
+    ptm_internal_release_lock(&address_space->ptm, ipl);
     return result;
 }
 
@@ -409,12 +409,12 @@ bool ptm_fork_user(vma_address_space_t* new_as, vma_address_space_t* parent_as) 
     new_as->is_user = true;
     ptm_internal_user_lock(&new_as->ptm);
 
-    ptm_internal_acquire_lock(&parent_as->ptm);
+    ipl_t parent_ipl = ptm_internal_acquire_lock(&parent_as->ptm);
     bool success = ptm_make_cow_page_table((arch_pte_entry_t*) PTM_TO_HHDM(new_as->ptm.top_level_page_table), (arch_pte_entry_t*) PTM_TO_HHDM(parent_as->ptm.top_level_page_table), pte_top_level());
     if(!success) {
         arch_panic("ptm: failed to fork page tables\n");
     }
-    ptm_internal_release_lock(&parent_as->ptm);
+    ptm_internal_release_lock(&parent_as->ptm, parent_ipl);
 
     arch_pte_entry_t* user_root = (arch_pte_entry_t*) PTM_TO_HHDM(new_as->ptm.top_level_page_table);
     arch_pte_entry_t* kernel_root = (arch_pte_entry_t*) PTM_TO_HHDM(g_vmk_global_address_space->ptm.top_level_page_table);

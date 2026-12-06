@@ -57,9 +57,9 @@ static devfs_entry_t* find_entry_locked(const char* name) {
 static vfs_result_t root_lookup(vfs_node_t* node, const char* name, vfs_node_t** out_node) {
     (void) node;
 
-    spinlock_lock(&g_devfs_lock);
+    ipl_t ipl = spinlock_lock(&g_devfs_lock);
     devfs_entry_t* entry = find_entry_locked(name);
-    spinlock_unlock(&g_devfs_lock);
+    spinlock_unlock(&g_devfs_lock, ipl);
 
     if(entry == nullptr) {
         return VFS_RESULT_ERR_NOT_FOUND;
@@ -86,7 +86,7 @@ static vfs_result_t root_read_dir(vfs_node_t* node, size_t* offset, vfs_node_t**
 
     size_t idx = 0;
 
-    spinlock_lock(&g_devfs_lock);
+    ipl_t ipl = spinlock_lock(&g_devfs_lock);
 
     LIST_FOR_EACH(&g_devfs_entries, list_node) {
         if(idx == *offset) {
@@ -95,7 +95,7 @@ static vfs_result_t root_read_dir(vfs_node_t* node, size_t* offset, vfs_node_t**
             *out_name = entry->name;
 
             if(out_node != nullptr) {
-                spinlock_unlock(&g_devfs_lock);
+                spinlock_unlock(&g_devfs_lock, ipl);
                 vfs_result_t res = root_lookup(node, entry->name, out_node);
                 if(res != VFS_RESULT_OK) {
                     *out_name = nullptr;
@@ -105,14 +105,14 @@ static vfs_result_t root_read_dir(vfs_node_t* node, size_t* offset, vfs_node_t**
                 return VFS_RESULT_OK;
             }
 
-            spinlock_unlock(&g_devfs_lock);
+            spinlock_unlock(&g_devfs_lock, ipl);
             *offset = idx + 1;
             return VFS_RESULT_OK;
         }
         idx++;
     }
 
-    spinlock_unlock(&g_devfs_lock);
+    spinlock_unlock(&g_devfs_lock, ipl);
 
     *out_name = nullptr;
     if(out_node)
@@ -243,10 +243,10 @@ const vfs_ops_t g_vfs_devfs_ops = {
 };
 
 vfs_result_t devfs_bind(const char* name, devfs_device_info_t info, const devfs_device_ops_t* ops, void* ctx) {
-    spinlock_lock(&g_devfs_lock);
+    ipl_t ipl = spinlock_lock(&g_devfs_lock);
 
     if(find_entry_locked(name) != nullptr) {
-        spinlock_unlock(&g_devfs_lock);
+        spinlock_unlock(&g_devfs_lock, ipl);
         return VFS_RESULT_ERR_EXISTS;
     }
 
@@ -262,21 +262,21 @@ vfs_result_t devfs_bind(const char* name, devfs_device_info_t info, const devfs_
 
     list_push_back(&g_devfs_entries, &entry->list_node);
 
-    spinlock_unlock(&g_devfs_lock);
+    spinlock_unlock(&g_devfs_lock, ipl);
     return VFS_RESULT_OK;
 }
 
 vfs_result_t devfs_unbind(const char* name) {
-    spinlock_lock(&g_devfs_lock);
+    ipl_t ipl = spinlock_lock(&g_devfs_lock);
 
     devfs_entry_t* entry = find_entry_locked(name);
     if(entry == nullptr) {
-        spinlock_unlock(&g_devfs_lock);
+        spinlock_unlock(&g_devfs_lock, ipl);
         return VFS_RESULT_ERR_NOT_FOUND;
     }
 
     list_node_delete(&g_devfs_entries, &entry->list_node);
-    spinlock_unlock(&g_devfs_lock);
+    spinlock_unlock(&g_devfs_lock, ipl);
 
     heap_free(entry->name, entry->name_len + 1);
     heap_free(entry, sizeof(devfs_entry_t));

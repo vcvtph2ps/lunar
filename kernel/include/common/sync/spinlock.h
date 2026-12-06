@@ -16,24 +16,13 @@
 #define assert_spinlock_held(lock) assert(spinlock_is_held_by_self(lock)) // NOLINT
 
 /**
- * @brief A spinlock that raises the IPL to at least IPL_DISPATCH on acquire and restores it on release
- * @note This is identical to @ref spinlock_no_dpc_t, the types are kept apart to document intent
+ * @brief A spinlock that raises the IPL to at least IPL_DISPATCH on acquire
+ * @note This is identical to @ref spinlock_t, the types are kept apart to document intent
  */
 typedef struct {
     ATOMIC uint32_t lock;
     ATOMIC uint32_t owner;
-    ipl_t saved_ipl;
 } spinlock_t;
-
-/**
- * @brief A spinlock that raises the IPL to at least IPL_DISPATCH on acquire and restores it on release
- * @note These should only be used when the lock could be grabbed from a deferred work context but **not** from a hardirq context
- */
-typedef struct {
-    ATOMIC uint32_t lock;
-    ATOMIC uint32_t owner;
-    ipl_t saved_ipl;
-} spinlock_no_dpc_t;
 
 /**
  * @brief A spinlock that raises the IPL to IPL_HIGH_LEVEL on acquire and restores it on release
@@ -45,28 +34,29 @@ typedef struct {
 } spinlock_no_int_t;
 
 #define SPINLOCK_INIT ((spinlock_t) { 0 })
-#define SPINLOCK_NO_DPC_INIT ((spinlock_no_dpc_t) { 0 })
 #define SPINLOCK_NO_INT_INIT ((spinlock_no_int_t) { 0 })
 
 /**
  * @brief Acquires a spinlock and raises the IPL to at least IPL_DISPATCH
  */
-void spinlock_lock(spinlock_t* lock);
+[[nodiscard]] ipl_t spinlock_lock(spinlock_t* lock);
 
 /**
- * @brief Releases a spinlock and restores the IPL
+ * @brief Releases a spinlock and restores the IPL to @p ipl
  */
-void spinlock_unlock(spinlock_t* lock);
+void spinlock_unlock(spinlock_t* lock, ipl_t ipl);
 
 /**
- * @brief Acquires a spinlock and raises the IPL to at least IPL_DISPATCH
+ * @brief Acquires a spinlock
+ * @note Required to be called at or above IPL_DISPATCH
  */
-void spinlock_no_dpc_lock(spinlock_no_dpc_t* lock);
+void spinlock_lock_at_dpc_level(spinlock_t* lock);
 
 /**
- * @brief Releases a spinlock and restores the IPL
+ * @brief Releases a spinlock
+ * @note Required to be called at or above IPL_DISPATCH
  */
-void spinlock_no_dpc_unlock(spinlock_no_dpc_t* lock);
+void spinlock_unlock_from_dpc_level(spinlock_t* lock);
 
 /**
  * @brief Acquires a spinlock and raises the IPL to IPL_HIGH_LEVEL

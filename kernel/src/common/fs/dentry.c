@@ -75,7 +75,7 @@ static bool dcache_equal(const hashmap_node_t* node, const void* key) {
 void vfs_dcache_insert(vfs_dentry_t* dentry) {
     vfs_dentry_t* evicted = nullptr;
 
-    spinlock_lock(&g_dcache.lock);
+    ipl_t ipl = spinlock_lock(&g_dcache.lock);
 
     dcache_key_t key = (dcache_key_t) { .parent = dentry->parent, .name = dentry->name };
     hashmap_insert(&g_dcache.map, &key, &dentry->hash_node);
@@ -95,7 +95,7 @@ void vfs_dcache_insert(vfs_dentry_t* dentry) {
         evicted = candidate;
         break;
     }
-    spinlock_unlock(&g_dcache.lock);
+    spinlock_unlock(&g_dcache.lock, ipl);
 
     if(evicted != nullptr)
         vfs_dentry_put(evicted);
@@ -104,11 +104,11 @@ void vfs_dcache_insert(vfs_dentry_t* dentry) {
 void vfs_dcache_invalidate(vfs_dentry_t* parent, const char* name) {
     dcache_key_t key = { .parent = parent, .name = name };
 
-    spinlock_lock(&g_dcache.lock);
+    ipl_t ipl = spinlock_lock(&g_dcache.lock);
 
     hashmap_node_t* node = hashmap_find(&g_dcache.map, &key);
     if(node == nullptr) {
-        spinlock_unlock(&g_dcache.lock);
+        spinlock_unlock(&g_dcache.lock, ipl);
         return;
     }
 
@@ -116,7 +116,7 @@ void vfs_dcache_invalidate(vfs_dentry_t* parent, const char* name) {
     hashmap_remove(&g_dcache.map, &dentry->hash_node);
     list_node_delete(&g_dcache.lru, &dentry->lru_node);
 
-    spinlock_unlock(&g_dcache.lock);
+    spinlock_unlock(&g_dcache.lock, ipl);
 
     /// Drop the reference the cache was holding, the caller must be responsible for any reference it holds
     vfs_dentry_put(dentry);
@@ -125,11 +125,11 @@ void vfs_dcache_invalidate(vfs_dentry_t* parent, const char* name) {
 vfs_dentry_t* vfs_dcache_lookup(vfs_dentry_t* parent, const char* name) {
     dcache_key_t key = { .parent = parent, .name = name };
 
-    spinlock_lock(&g_dcache.lock);
+    ipl_t ipl = spinlock_lock(&g_dcache.lock);
 
     hashmap_node_t* node = hashmap_find(&g_dcache.map, &key);
     if(node == nullptr) {
-        spinlock_unlock(&g_dcache.lock);
+        spinlock_unlock(&g_dcache.lock, ipl);
         return nullptr;
     }
 
@@ -139,23 +139,23 @@ vfs_dentry_t* vfs_dcache_lookup(vfs_dentry_t* parent, const char* name) {
     list_node_delete(&g_dcache.lru, &dentry->lru_node);
     list_push_back(&g_dcache.lru, &dentry->lru_node);
 
-    spinlock_unlock(&g_dcache.lock);
+    spinlock_unlock(&g_dcache.lock, ipl);
     return dentry;
 }
 
 vfs_dentry_t* vfs_dentry_get(vfs_dentry_t* dentry) {
-    spinlock_lock(&g_dcache.lock);
+    ipl_t ipl = spinlock_lock(&g_dcache.lock);
     dentry->refcount++;
-    spinlock_unlock(&g_dcache.lock);
+    spinlock_unlock(&g_dcache.lock, ipl);
     return dentry;
 }
 
 void vfs_dentry_put(vfs_dentry_t* dentry) {
     while(dentry != nullptr) {
-        spinlock_lock(&g_dcache.lock);
+        ipl_t ipl = spinlock_lock(&g_dcache.lock);
         assert(dentry->refcount > 0);
         size_t remaining = --dentry->refcount;
-        spinlock_unlock(&g_dcache.lock);
+        spinlock_unlock(&g_dcache.lock, ipl);
 
         if(remaining > 0)
             return;
@@ -169,9 +169,9 @@ void vfs_dentry_put(vfs_dentry_t* dentry) {
 
         vfs_dentry_t* parent = dentry->parent;
         if(parent != nullptr) {
-            spinlock_lock(&g_dcache.lock);
+            ipl = spinlock_lock(&g_dcache.lock);
             list_node_delete(&parent->children, &dentry->sibling_node);
-            spinlock_unlock(&g_dcache.lock);
+            spinlock_unlock(&g_dcache.lock, ipl);
         }
         heap_free((char*) dentry->name, dentry->name_length + 1);
         heap_free(dentry, sizeof(vfs_dentry_t));
@@ -202,9 +202,9 @@ vfs_result_t vfs_dentry_create(vfs_dentry_t* parent, const char* name, vfs_node_
         dentry->parent = parent;
         vfs_dentry_get(parent);
 
-        spinlock_lock(&g_dcache.lock);
+        ipl_t ipl = spinlock_lock(&g_dcache.lock);
         list_push_back(&parent->children, &dentry->sibling_node);
-        spinlock_unlock(&g_dcache.lock);
+        spinlock_unlock(&g_dcache.lock, ipl);
     }
 
     if(node != nullptr) {

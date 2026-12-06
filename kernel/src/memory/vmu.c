@@ -25,12 +25,16 @@
 extern vma_address_space_t* g_vmk_global_address_space;
 slab_cache_t* g_vm_region_slab_cache = nullptr;
 
-static void vmu_lock(vma_address_space_t* as) {
+static ipl_t vmu_lock(vma_address_space_t* as) {
     vmu_address_space_t* vmu_as = CONTAINER_OF(as, vmu_address_space_t, address_space);
+
+    ipl_t ipl = ipl_read();
     lock_acquire(&vmu_as->lock);
+    return ipl;
 }
 
-static void vmu_unlock(vma_address_space_t* as) {
+static void vmu_unlock(vma_address_space_t* as, ipl_t ipl) {
+    (void) ipl;
     vmu_address_space_t* vmu_as = CONTAINER_OF(as, vmu_address_space_t, address_space);
     lock_release(&vmu_as->lock);
 }
@@ -140,7 +144,7 @@ vma_address_space_t* vmu_fork(vma_address_space_t* parent_address_space) {
         return nullptr;
     }
 
-    parent_address_space->lock(parent_address_space);
+    ipl_t parent_ipl = parent_address_space->lock(parent_address_space);
 
     rb_node_t* node = rb_find_first(&parent_address_space->regions_tree);
     while(node != nullptr) {
@@ -155,7 +159,7 @@ vma_address_space_t* vmu_fork(vma_address_space_t* parent_address_space) {
         rb_insert(&address_space->regions_tree, &region->region_tree_node);
     }
 
-    parent_address_space->unlock(parent_address_space);
+    parent_address_space->unlock(parent_address_space, parent_ipl);
     return address_space;
 }
 

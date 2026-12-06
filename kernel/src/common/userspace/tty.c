@@ -53,7 +53,7 @@ tty_t* tty_get_default() {
 
 tty_t* tty_create() {
     tty_t* tty = heap_alloc(sizeof(tty_t));
-    tty->lock = LOCK_INIT;
+    tty->lock = SPINLOCK_INIT;
     tty->wait_obj = WAIT_OBJ_INIT_SYNCHRONIZATION();
     poll_head_init(&tty->poll_head);
     tty->head = 0;
@@ -123,7 +123,7 @@ static bool tty_pending_empty(const tty_t* tty) {
 
 /// @note Must hold the tty lock
 static void tty_emit_lockless(tty_t* tty, uint8_t c) {
-    assert_lock_held(&tty->lock);
+    assert_spinlock_held(&tty->lock);
 
     if(tty->on_write == nullptr) {
         return;
@@ -139,9 +139,9 @@ static void tty_emit_lockless(tty_t* tty, uint8_t c) {
 }
 
 bool tty_write(tty_t* tty, uint8_t c) {
-    lock_acquire(&tty->lock);
+    ipl_t ipl = spinlock_lock(&tty->lock);
     tty_emit_lockless(tty, c);
-    lock_release(&tty->lock);
+    spinlock_unlock(&tty->lock, ipl);
     return true;
 }
 
@@ -151,17 +151,17 @@ bool tty_write_bulk(tty_t* tty, const uint8_t* buffer, size_t count) {
     }
 
     if(tty->on_write_bulk == nullptr) {
-        lock_acquire(&tty->lock);
+        ipl_t ipl = spinlock_lock(&tty->lock);
         for(size_t i = 0; i < count; i++) {
             tty_emit_lockless(tty, buffer[i]);
         }
-        lock_release(&tty->lock);
+        spinlock_unlock(&tty->lock, ipl);
         return true;
     }
 
     uint8_t batch[256];
     size_t length = 0;
-    lock_acquire(&tty->lock);
+    ipl_t ipl = spinlock_lock(&tty->lock);
     for(size_t i = 0; i < count; i++) {
         if(length + 2 > sizeof(batch)) {
             tty->on_write_bulk(tty->write_ctx, batch, length);
@@ -179,7 +179,7 @@ bool tty_write_bulk(tty_t* tty, const uint8_t* buffer, size_t count) {
     if(length != 0) {
         tty->on_write_bulk(tty->write_ctx, batch, length);
     }
-    lock_release(&tty->lock);
+    spinlock_unlock(&tty->lock, ipl);
 
     return true;
 }
@@ -200,7 +200,7 @@ void tty_recv_generic(void* ctx, char c) {
 /// @brief Echo a single byte to the output if enabled
 /// @note Must hold the tty lock
 static void tty_echo(tty_t* tty, uint8_t c) {
-    assert_lock_held(&tty->lock);
+    assert_spinlock_held(&tty->lock);
 
     if(!tty->current_mode.echo) {
         return;
@@ -211,7 +211,7 @@ static void tty_echo(tty_t* tty, uint8_t c) {
 /// @brief Echo a control character as ^X if enabled
 /// @note Must hold the tty lock
 static void tty_echo_ctrl(tty_t* tty, uint8_t c) {
-    assert_lock_held(&tty->lock);
+    assert_spinlock_held(&tty->lock);
 
     if(!tty->current_mode.echo || !tty->current_mode.echo_ctrl) {
         return;
@@ -224,7 +224,7 @@ static void tty_echo_ctrl(tty_t* tty, uint8_t c) {
 /// @brief Echo a line ending, moving the cursor back to column 0 on the next line
 /// @note Must hold the tty lock
 static void tty_echo_newline(tty_t* tty) {
-    assert_lock_held(&tty->lock);
+    assert_spinlock_held(&tty->lock);
 
     if(!tty->current_mode.echo) {
         return;
@@ -256,7 +256,7 @@ static int tty_echo_cols(uint8_t c) {
 
 /// @note Must hold the tty lock
 static bool tty_put_raw(tty_t* tty, uint8_t c) {
-    assert_lock_held(&tty->lock);
+    assert_spinlock_held(&tty->lock);
 
     if(tty_full(tty)) {
         return false;
@@ -268,7 +268,7 @@ static bool tty_put_raw(tty_t* tty, uint8_t c) {
 
 /// @note Must hold the tty lock. erases the last pending byte, undoing its echo
 static void tty_erase_one(tty_t* tty) {
-    assert_lock_held(&tty->lock);
+    assert_spinlock_held(&tty->lock);
 
     if(tty_pending_empty(tty)) {
         return;
@@ -288,7 +288,7 @@ static void tty_erase_one(tty_t* tty) {
 
 /// @note Must hold the tty lock
 static void tty_erase_char(tty_t* tty) {
-    assert_lock_held(&tty->lock);
+    assert_spinlock_held(&tty->lock);
 
     if(tty_pending_empty(tty)) {
         tty_echo(tty, '\a');
@@ -299,7 +299,7 @@ static void tty_erase_char(tty_t* tty) {
 
 /// @note Must hold the tty lock
 static void tty_kill_line(tty_t* tty) {
-    assert_lock_held(&tty->lock);
+    assert_spinlock_held(&tty->lock);
 
     while(!tty_pending_empty(tty)) {
         tty_erase_one(tty);
@@ -308,7 +308,7 @@ static void tty_kill_line(tty_t* tty) {
 
 /// @note Must hold the tty lock
 static void tty_erase_word(tty_t* tty) {
-    assert_lock_held(&tty->lock);
+    assert_spinlock_held(&tty->lock);
 
     if(tty_pending_empty(tty)) {
         tty_echo(tty, '\a');
@@ -332,7 +332,7 @@ static void tty_erase_word(tty_t* tty) {
 
 /// @note Must hold the tty lock
 static void tty_handle_eof(tty_t* tty) {
-    assert_lock_held(&tty->lock);
+    assert_spinlock_held(&tty->lock);
 
     if(tty_pending_empty(tty)) {
         tty->eof = true;
@@ -345,7 +345,7 @@ static void tty_handle_eof(tty_t* tty) {
 
 /// @note Must hold the tty lock
 static void tty_handle_intr(tty_t* tty, uint8_t c) {
-    assert_lock_held(&tty->lock);
+    assert_spinlock_held(&tty->lock);
 
     tty_kill_line(tty);
     tty_echo_ctrl(tty, c);
@@ -396,11 +396,11 @@ static bool tty_put_canonical(tty_t* tty, uint8_t c) {
 }
 
 bool tty_put(tty_t* tty, uint8_t c) {
-    lock_acquire(&tty->lock);
+    ipl_t ipl = spinlock_lock(&tty->lock);
 
     if(tty->current_mode.canonical) {
         bool res = tty_put_canonical(tty, c);
-        lock_release(&tty->lock);
+        spinlock_unlock(&tty->lock, ipl);
         return res;
     }
 
@@ -412,7 +412,7 @@ bool tty_put(tty_t* tty, uint8_t c) {
         tty_echo_char(tty, c);
         poll_head_notify(&tty->poll_head);
     }
-    lock_release(&tty->lock);
+    spinlock_unlock(&tty->lock, ipl);
 
     if(ok) {
         wait_obj_signal(&tty->wait_obj, 1);
@@ -422,7 +422,7 @@ bool tty_put(tty_t* tty, uint8_t c) {
 
 /// @note Must hold the tty lock, only consumes bytes up to commit
 static bool tty_read_lockless(tty_t* tty, uint8_t* c) {
-    assert_lock_held(&tty->lock);
+    assert_spinlock_held(&tty->lock);
 
     if(!tty_readable(tty)) {
         return false;
@@ -435,9 +435,9 @@ static bool tty_read_lockless(tty_t* tty, uint8_t* c) {
 }
 
 bool tty_read(tty_t* tty, uint8_t* c) {
-    lock_acquire(&tty->lock);
+    ipl_t ipl = spinlock_lock(&tty->lock);
     bool result = tty_read_lockless(tty, c);
-    lock_release(&tty->lock);
+    spinlock_unlock(&tty->lock, ipl);
 
     return result;
 }
@@ -486,29 +486,29 @@ static vfs_result_t tty_vfs_read(tty_t* tty, io_request_t* request) {
     uint8_t* read_buffer = request->read.buffer.buffer;
     size_t count = request->read.count;
 
-    lock_acquire(&tty->lock);
+    ipl_t ipl = spinlock_lock(&tty->lock);
 
     // wait until there is committed data, or EOF.
     while(!tty_readable(tty)) {
         if(tty->eof) {
             request->read.bytes_read = 0;
             tty->eof = false;
-            lock_release(&tty->lock);
+            spinlock_unlock(&tty->lock, ipl);
             return VFS_RESULT_OK;
         }
 
-        lock_release(&tty->lock);
+        spinlock_unlock(&tty->lock, ipl);
 
         if(request->no_block) {
             return VFS_RESULT_ERR_WOULD_BLOCK;
         }
 
         bool interrupted = sched_wait_single_interruptible(&tty->wait_obj, UINT64_MAX);
-        lock_acquire(&tty->lock);
+        ipl = spinlock_lock(&tty->lock);
 
         /// a signal arrived while we were blocked, report EINTR if there is still nothing to read
         if(!tty_readable(tty) && interrupted) {
-            lock_release(&tty->lock);
+            spinlock_unlock(&tty->lock, ipl);
             return VFS_RESULT_ERR_INTERRUPTED;
         }
     }
@@ -533,7 +533,7 @@ static vfs_result_t tty_vfs_read(tty_t* tty, io_request_t* request) {
         ATOMIC_LOAD_SUB(&tty->line_count, 1, ATOMIC_RELEASE);
     }
 
-    lock_release(&tty->lock);
+    spinlock_unlock(&tty->lock, ipl);
     return VFS_RESULT_OK;
 }
 
@@ -584,9 +584,9 @@ static inline tty_mode_t termios_to_tty(uapi_termios_t termios) {
 static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
     if(request->ioctl.request == UAPI_IOCTLS_TIOCGWINSZ) {
         uapi_ioctls_winsize_t winsize;
-        lock_acquire(&tty->lock);
+        ipl_t ipl = spinlock_lock(&tty->lock);
         winsize = tty->winsize;
-        lock_release(&tty->lock);
+        spinlock_unlock(&tty->lock, ipl);
         size_t sz = vma_copy_to(request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, &winsize, sizeof(winsize));
         if(sz != sizeof(winsize)) {
             return VFS_RESULT_ERR_FAULT;
@@ -601,10 +601,10 @@ static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
         }
 
         bool changed;
-        lock_acquire(&tty->lock);
+        ipl_t ipl = spinlock_lock(&tty->lock);
         changed = memory_compare(&tty->winsize, &winsize, sizeof(winsize)) != 0;
         tty->winsize = winsize;
-        lock_release(&tty->lock);
+        spinlock_unlock(&tty->lock, ipl);
 
         if(changed) {
             tty_signal_foreground(tty, UAPI_SIGNAL_WINCH);
@@ -613,9 +613,9 @@ static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
         request->ioctl.buffer.size = 0;
         return VFS_RESULT_OK;
     } else if(request->ioctl.request == UAPI_IOCTLS_TCGETS) {
-        lock_acquire(&tty->lock);
+        ipl_t ipl = spinlock_lock(&tty->lock);
         uapi_termios_t termios = tty_to_termios(tty->current_mode);
-        lock_release(&tty->lock);
+        spinlock_unlock(&tty->lock, ipl);
         size_t sz = vma_copy_to(request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, &termios, sizeof(termios));
         if(sz != sizeof(termios)) {
             return VFS_RESULT_ERR_FAULT;
@@ -629,7 +629,7 @@ static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
             return VFS_RESULT_ERR_FAULT;
         }
         tty_mode_t mode = termios_to_tty(termios);
-        lock_acquire(&tty->lock);
+        ipl_t ipl = spinlock_lock(&tty->lock);
         switch(request->ioctl.request) {
             case UAPI_IOCTLS_TCSETS:  break;
             case UAPI_IOCTLS_TCSETSW: /* we need to flush the tty output buffer, tho we never *really* handle that */ break;
@@ -642,7 +642,7 @@ static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
                 break;
         }
         tty->current_mode = mode;
-        lock_release(&tty->lock);
+        spinlock_unlock(&tty->lock, ipl);
         return VFS_RESULT_OK;
     }
 
@@ -669,14 +669,14 @@ vfs_result_t tty_perform_io(void* ctx, io_request_t* request) {
 vfs_result_t tty_poll(void* ctx, io_poll_state_t* out_state) {
     tty_t* tty = (tty_t*) ctx;
 
-    lock_acquire(&tty->lock);
+    ipl_t ipl = spinlock_lock(&tty->lock);
     bool readable = tty_readable(tty) || tty->eof;
     out_state->readable = readable;
     out_state->writable = true;
     out_state->eof = tty->eof;
     out_state->read_available = readable ? 1 : 0;
     out_state->write_available = 1;
-    lock_release(&tty->lock);
+    spinlock_unlock(&tty->lock, ipl);
     return VFS_RESULT_OK;
 }
 

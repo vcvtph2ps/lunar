@@ -7,7 +7,7 @@
 #include <lib/list.h>
 #include <memory/heap.h>
 
-static spinlock_no_dpc_t g_timer_wait_lock = SPINLOCK_NO_DPC_INIT;
+static spinlock_t g_timer_wait_lock = SPINLOCK_INIT;
 static list_t g_timer_waits = LIST_INIT;
 
 timer_wait_t* timer_wait_create(time_source_t source, uint64_t msec) {
@@ -24,7 +24,7 @@ timer_wait_t* timer_wait_create_ns(time_source_t source, uint64_t nsec) {
     timer->deadline_ns = timer->started_ns + nsec;
     ATOMIC_STORE(&timer->pending, true, ATOMIC_RELEASE);
 
-    spinlock_no_dpc_lock(&g_timer_wait_lock);
+    ipl_t ipl = spinlock_lock(&g_timer_wait_lock);
     bool inserted = false;
     LIST_FOR_EACH(&g_timer_waits, node) {
         timer_wait_t* current = CONTAINER_OF(node, timer_wait_t, list_node);
@@ -37,16 +37,16 @@ timer_wait_t* timer_wait_create_ns(time_source_t source, uint64_t nsec) {
     if(!inserted) {
         list_push_back(&g_timer_waits, &timer->list_node);
     }
-    spinlock_no_dpc_unlock(&g_timer_wait_lock);
+    spinlock_unlock(&g_timer_wait_lock, ipl);
 
     return timer;
 }
 
 void timer_wait_free(timer_wait_t* timer) {
     if(ATOMIC_XCHG(&timer->pending, false, ATOMIC_ACQ_REL)) {
-        spinlock_no_dpc_lock(&g_timer_wait_lock);
+        ipl_t ipl = spinlock_lock(&g_timer_wait_lock);
         list_node_delete(&g_timer_waits, &timer->list_node);
-        spinlock_no_dpc_unlock(&g_timer_wait_lock);
+        spinlock_unlock(&g_timer_wait_lock, ipl);
     }
     heap_free(timer, sizeof(timer_wait_t));
 }
@@ -55,7 +55,7 @@ void timer_wait_check() {
     while(true) {
         timer_wait_t* timer = nullptr;
 
-        spinlock_no_dpc_lock(&g_timer_wait_lock);
+        ipl_t ipl = spinlock_lock(&g_timer_wait_lock);
         list_node_t* node = g_timer_waits.head;
         if(node != nullptr) {
             timer_wait_t* head = CONTAINER_OF(node, timer_wait_t, list_node);
@@ -65,7 +65,7 @@ void timer_wait_check() {
                 timer = head;
             }
         }
-        spinlock_no_dpc_unlock(&g_timer_wait_lock);
+        spinlock_unlock(&g_timer_wait_lock, ipl);
 
         if(timer == nullptr) {
             return;
