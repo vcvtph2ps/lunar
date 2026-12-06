@@ -1,6 +1,7 @@
 #include <arch/riscv64/cpu_local.h>
 #include <arch/riscv64/internal/csr.h>
 #include <common/cpu_local.h>
+#include <common/ipl.h>
 
 arch_cpu_local_t* g_cpu_local_storage;
 
@@ -17,9 +18,7 @@ void cpu_local_init_bsp(uintptr_t cpu_local_ptr) {
     cpu_local->self = cpu_local;
     cpu_local->core_id = 0;
 
-    // Set to 1 to prevent preemption and deferred work until the scheduler is initialized
-    cpu_local->dpc_queue.counter = 1;
-    ATOMIC_STORE(&cpu_local->scheduler.preempt_counter, 1, ATOMIC_SEQ_CST);
+    ipl_init();
 }
 
 void cpu_local_init(uint32_t core_id) {
@@ -29,9 +28,7 @@ void cpu_local_init(uint32_t core_id) {
     cpu_local->self = cpu_local;
     cpu_local->core_id = core_id;
 
-    // Set to 1 to prevent preemption and deferred work until the scheduler is initialized
-    cpu_local->dpc_queue.counter = 1;
-    ATOMIC_STORE(&cpu_local->scheduler.preempt_counter, 1, ATOMIC_SEQ_CST);
+    ipl_init();
 }
 
 uint32_t arch_cpu_local_get_core_hart_id(uint32_t core_id) {

@@ -2,6 +2,7 @@
 #include <arch/riscv64/sched/thread.h>
 #include <common/interrupts/dpc.h>
 #include <common/interrupts/ipi.h>
+#include <common/ipl.h>
 #include <common/sched/sched.h>
 #include <lib/atomic_stack.h>
 #include <lib/list.h>
@@ -25,8 +26,8 @@ struct [[gnu::aligned(64)]] arch_cpu_local {
 
     dpc_queue_t dpc_queue;
 
-    bool in_hardirq;
-    bool in_softirq;
+    ipl_state_t ipl;
+
     bool panic_ipi_pending;
 
     pmm_t pmm;

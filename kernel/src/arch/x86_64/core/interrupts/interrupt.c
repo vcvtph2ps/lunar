@@ -5,6 +5,7 @@
 #include <common/assert.h>
 #include <common/interrupts/dpc.h>
 #include <common/interrupts/interrupt.h>
+#include <common/ipl.h>
 #include <common/log.h>
 #include <common/sched/sched.h>
 #include <common/sync/wait_obj.h>
@@ -44,7 +45,7 @@ interrupt_handler_fn_t g_handlers[256] = {};
 void* g_handler_contexts[256] = {};
 
 void interrupt_set_hardirq_handler(uint8_t vector, interrupt_handler_fn_t handler, void* ctx) {
-    arch_interrupt_state_t state = spinlock_noint_lock(&g_interrupt_handler_lock);
+    ipl_t state = spinlock_noint_lock(&g_interrupt_handler_lock);
     assert(g_handlers[vector] == nullptr && "Interrupt handler already registered for vector");
     g_handlers[vector] = handler;
     g_handler_contexts[vector] = ctx;
@@ -57,7 +58,7 @@ static void softirq_handler(arch_interrupt_frame_t* frame, void* ctx) {
 }
 
 void interrupt_set_softirq_handler(uint8_t vector, dpc_t* dpc) {
-    arch_interrupt_state_t state = spinlock_noint_lock(&g_interrupt_handler_lock);
+    ipl_t state = spinlock_noint_lock(&g_interrupt_handler_lock);
     assert(g_handlers[vector] == nullptr && "Interrupt handler already registered for vector");
     g_handlers[vector] = softirq_handler;
     g_handler_contexts[vector] = dpc;
@@ -133,6 +134,14 @@ void handle_exception(arch_interrupt_frame_t* frame) {
 }
 
 void x86_64_dispatch_interrupt(arch_interrupt_frame_t* frame) {
+    if(frame->vector >= 0x20 && (uint32_t) ipl_arch_vector_ipl(frame->vector) <= (uint32_t) ipl_read()) {
+        ipl_pending_add((uint16_t) frame->vector);
+        ipl_hw_raise();
+        return;
+    }
+
+    ipl_t saved = ipl_raise(frame->vector >= 0x20 ? ipl_arch_vector_ipl(frame->vector) : IPL_HIGH_LEVEL);
+
     bool is_threaded = CPU_LOCAL_READ(scheduler.threaded);
     bool is_outmost_handler = false;
 
@@ -141,32 +150,26 @@ void x86_64_dispatch_interrupt(arch_interrupt_frame_t* frame) {
         if(is_outmost_handler) {
             CPU_LOCAL_GET_CURRENT_THREAD()->common.in_interrupt_handler = true;
         }
-
-        sched_preempt_disable();
-        dpc_disable();
     }
 
-    CPU_LOCAL_WRITE(in_hardirq, true);
-    if(g_handlers[frame->vector] == nullptr && frame->vector < 0x20) {
-        handle_exception(frame);
+    if(frame->vector < 0x20) {
+        if(g_handlers[frame->vector] != nullptr) {
+            g_handlers[frame->vector](frame, g_handler_contexts[frame->vector]);
+        } else {
+            handle_exception(frame);
+        }
     } else if(g_handlers[frame->vector] != nullptr) {
         g_handlers[frame->vector](frame, g_handler_contexts[frame->vector]);
     } else {
         LOG_WARN("No handler registered for interrupt vector 0x%02lx\n", frame->vector);
     }
 
-    if(frame->vector >= 32)
+    if(frame->vector >= 0x20) {
         arch_lapic_eoi();
-
-    CPU_LOCAL_WRITE(in_hardirq, false);
+    }
 
     if(is_threaded) {
-        CPU_LOCAL_WRITE(in_softirq, true);
-        (void) arch_interrupt_enable();
-        dpc_enable();
-        CPU_LOCAL_WRITE(in_softirq, false);
-
-        sched_preempt_enable();
+        ipl_lower(saved);
 
         if(is_outmost_handler) {
             CPU_LOCAL_GET_CURRENT_THREAD()->common.in_interrupt_handler = false;
@@ -175,6 +178,31 @@ void x86_64_dispatch_interrupt(arch_interrupt_frame_t* frame) {
         if(frame->is_user) {
             (void) signal_userspace_prepare_return(frame);
         }
+    } else {
+        ipl_lower(saved);
+    }
+}
+
+void ipl_arch_dispatch(uint16_t vector) {
+    bool is_threaded = CPU_LOCAL_READ(scheduler.threaded);
+    bool is_outmost_handler = false;
+
+    if(is_threaded) {
+        is_outmost_handler = !CPU_LOCAL_GET_CURRENT_THREAD()->common.in_interrupt_handler;
+        if(is_outmost_handler) {
+            CPU_LOCAL_GET_CURRENT_THREAD()->common.in_interrupt_handler = true;
+        }
+    }
+
+    if(g_handlers[vector] != nullptr) {
+        g_handlers[vector](nullptr, g_handler_contexts[vector]);
+    } else {
+        LOG_WARN("No handler registered for replayed interrupt vector 0x%02x\n", vector);
+    }
+    arch_lapic_eoi();
+
+    if(is_threaded && is_outmost_handler) {
+        CPU_LOCAL_GET_CURRENT_THREAD()->common.in_interrupt_handler = false;
     }
 }
 

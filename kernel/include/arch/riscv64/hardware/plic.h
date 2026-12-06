@@ -35,6 +35,20 @@ void arch_plic_set_handler(uint32_t irq, interrupt_handler_fn_t handler, void* c
 void arch_plic_set_priority(uint32_t irq, uint32_t priority);
 
 /**
+ * @brief Reads back the priority of an interrupt source
+ * @param irq The PLIC interrupt source id
+ * @return The priority, or 0 if the source is disabled/out of range
+ */
+uint32_t arch_plic_get_priority(uint32_t irq);
+
+/**
+ * @brief Runs the handler for an already claimed interrupt and completes it
+ * @param irq The PLIC interrupt source id previously claimed with @ref arch_plic_claim
+ * @param frame The interrupt frame to pass to the handler, or nullptr when replaying
+ */
+void arch_plic_run_claimed(uint32_t irq, arch_interrupt_frame_t* frame);
+
+/**
  * @brief Enables an interrupt source
  * @param irq The PLIC interrupt source id
  * @param priority The priority to assign
@@ -58,3 +72,9 @@ void arch_plic_disable_irq(uint32_t irq);
  * @param irq The interrupt source id previously returned by @ref arch_plic_claim
  */
 void arch_plic_complete(uint32_t irq);
+
+/**
+ * @brief Sets the current context's priority threshold, masking every source at or below it
+ * @param threshold The priority threshold, sources with priority <= threshold are masked
+ */
+void arch_plic_set_threshold(uint32_t threshold);

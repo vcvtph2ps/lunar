@@ -9,24 +9,12 @@ typedef struct scheduler scheduler_t; // NOLINT
 
 struct scheduler {
     ATOMIC bool yield_pending;
-    ATOMIC uint32_t preempt_counter;
     bool threaded;
 
     spinlock_no_dpc_t lock;
     list_t run_queue;
     thread_t* idle_thread;
 };
-
-/**
- * @brief Increments the preemption counter
- */
-void sched_preempt_disable();
-
-/**
- * @brief Decrements the preemption counter
- * @note If the counter reaches zero and a yield is pending, the current thread will yield to the scheduler before returning
- */
-void sched_preempt_enable();
 
 /**
  * @brief Creates a new kernel thread with the specified entry point

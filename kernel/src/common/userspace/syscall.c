@@ -145,7 +145,7 @@ static void syscall_log_generic_args(const syscall_meta_t* meta, const syscall_a
 }
 
 static void syscall_log(const syscall_meta_t* meta, syscall_args_t* arguments, syscall_ret_t ret) {
-    arch_interrupt_state_t state = log_lock_acquire();
+    ipl_t state = log_lock_acquire();
     syscall_log_prefix(meta);
 
     if(meta->trace != nullptr) {
@@ -169,7 +169,7 @@ static void syscall_log(const syscall_meta_t* meta, syscall_args_t* arguments, s
 }
 
 static void syscall_log_noreturn(const syscall_meta_t* meta, syscall_args_t* arguments) {
-    arch_interrupt_state_t state = log_lock_acquire();
+    ipl_t state = log_lock_acquire();
     syscall_log_prefix(meta);
 
     if(meta->trace != nullptr) {

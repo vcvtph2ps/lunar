@@ -222,7 +222,7 @@ static void uart16550_update_interrupts_lockless(uart16550_t* uart) {
 }
 
 static void uart16550_set_tx_interrupt(uart16550_t* uart, bool enabled) {
-    arch_interrupt_state_t state = spinlock_noint_lock(&uart->hw_lock);
+    ipl_t state = spinlock_noint_lock(&uart->hw_lock);
     if(uart->tx_interrupt_enabled != enabled) {
         uart->tx_interrupt_enabled = enabled;
         uart16550_update_interrupts_lockless(uart);
@@ -268,7 +268,7 @@ static bool uart16550_drain_tx_lockless(uart16550_t* uart) {
 
 static void uart16550_tx_dpc_handler(void* ctx) {
     uart16550_t* uart = (uart16550_t*) ctx;
-    arch_interrupt_state_t state = spinlock_noint_lock(&uart->tx_lock);
+    ipl_t state = spinlock_noint_lock(&uart->tx_lock);
     bool drained = uart16550_drain_tx_lockless(uart);
     spinlock_noint_unlock(&uart->tx_lock, state);
 
@@ -333,7 +333,7 @@ void uart16550_send(uart16550_t* uart, char c) {
         return;
     }
 
-    arch_interrupt_state_t state = spinlock_noint_lock(&uart->tx_lock);
+    ipl_t state = spinlock_noint_lock(&uart->tx_lock);
     bool drained = uart16550_write_lockless(uart, (uint8_t) c);
     spinlock_noint_unlock(&uart->tx_lock, state);
 
@@ -347,7 +347,7 @@ void uart16550_send_str(uart16550_t* uart, const char* s, size_t len) {
         return;
     }
 
-    arch_interrupt_state_t state = spinlock_noint_lock(&uart->tx_lock);
+    ipl_t state = spinlock_noint_lock(&uart->tx_lock);
     for(size_t i = 0; i < len; i++) {
         if(g_uart16550_async_tx) {
             uart16550_enqueue_lockless(uart, (uint8_t) s[i]);
@@ -377,7 +377,7 @@ void uart16550_flush(uart16550_t* uart) {
     }
 
     while(true) {
-        arch_interrupt_state_t state = spinlock_noint_lock(&uart->tx_lock);
+        ipl_t state = spinlock_noint_lock(&uart->tx_lock);
         bool empty = ATOMIC_LOAD(&uart->tx_head, ATOMIC_ACQUIRE) == ATOMIC_LOAD(&uart->tx_tail, ATOMIC_ACQUIRE);
         spinlock_noint_unlock(&uart->tx_lock, state);
 
@@ -411,7 +411,7 @@ static void serial_sink_str(const char* s, size_t len, void* ctx) {
 }
 
 void uart16550_set_rx_interrupt(uart16550_t* uart, bool enabled) {
-    arch_interrupt_state_t state = spinlock_noint_lock(&uart->hw_lock);
+    ipl_t state = spinlock_noint_lock(&uart->hw_lock);
     uart->rx_interrupt_enabled = enabled;
     uart16550_update_interrupts_lockless(uart);
     spinlock_noint_unlock(&uart->hw_lock, state);

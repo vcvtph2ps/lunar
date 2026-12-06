@@ -5,6 +5,7 @@
 #include <common/init.h>
 #include <common/interrupts/dpc.h>
 #include <common/interrupts/interrupt.h>
+#include <common/ipl.h>
 #include <common/log.h>
 #include <common/sched/sched.h>
 #include <common/sync/lock.h>
@@ -142,7 +143,7 @@ static void uacpi_kernel_vlog(uacpi_log_level level, const uacpi_char* fmt, uacp
         default: return;
     }
 
-    arch_interrupt_state_t saved = log_lock_acquire();
+    ipl_t saved = log_lock_acquire();
     log_print_lockless(log_level, "%s", prefix);
     log_vprint_lockless(log_level, fmt, args);
     log_lock_release(saved);
@@ -407,7 +408,7 @@ void uacpi_kernel_sleep(uacpi_u64 msec) {
     if(msec == 0) {
         return;
     }
-    if(CPU_LOCAL_READ(scheduler.preempt_counter) > 0) {
+    if(ipl_read() > IPL_PASSIVE) {
         LOG_WARN("uacpi: sleep called with preemption disabled, busy-waiting for %lu ms\n", msec);
         uacpi_kernel_stall(msec * 1000);
         return;
@@ -565,14 +566,14 @@ void uacpi_kernel_free_spinlock(uacpi_handle handle) {
 uacpi_cpu_flags uacpi_kernel_lock_spinlock(uacpi_handle handle) {
     spinlock_no_int_t* spinlock = (spinlock_no_int_t*) handle;
     // @todo: figure out a better way to do this
-    uacpi_cpu_flags flags = (uacpi_cpu_flags) spinlock_noint_lock(spinlock).enabled;
+    uacpi_cpu_flags flags = (uacpi_cpu_flags) spinlock_noint_lock(spinlock);
     return flags;
 }
 
 void uacpi_kernel_unlock_spinlock(uacpi_handle handle, uacpi_cpu_flags flags) {
     spinlock_no_int_t* spinlock = (spinlock_no_int_t*) handle;
     // @todo: figure out a better way to do this
-    spinlock_noint_unlock(spinlock, (arch_interrupt_state_t) { .enabled = (bool) flags });
+    spinlock_noint_unlock(spinlock, (ipl_t) flags);
 }
 
 typedef struct {
@@ -590,7 +591,7 @@ static wait_obj_t g_uacpi_work_signal = WAIT_OBJ_INIT_SYNCHRONIZATION();
         sched_wait_single(&g_uacpi_work_signal, UINT64_MAX);
 
         while(1) {
-            arch_interrupt_state_t state = spinlock_noint_lock(&g_uacpi_work_list_lock);
+            ipl_t state = spinlock_noint_lock(&g_uacpi_work_list_lock);
             list_node_t* node = list_pop(&g_uacpi_work_list);
             spinlock_noint_unlock(&g_uacpi_work_list_lock, state);
 
@@ -728,7 +729,7 @@ void uacpi_kernel_schedule_work(uacpi_work_type, uacpi_handle work_item, uacpi_w
     item->ctx = ctx;
 
     ATOMIC_LOAD_ADD(&g_uacpi_work_count, 1, ATOMIC_ACQUIRE);
-    arch_interrupt_state_t state = spinlock_noint_lock(&g_uacpi_work_list_lock);
+    ipl_t state = spinlock_noint_lock(&g_uacpi_work_list_lock);
     list_push_back(&g_uacpi_work_list, &item->node);
     spinlock_noint_unlock(&g_uacpi_work_list_lock, state);
     wait_obj_signal(&g_uacpi_work_signal, 0);

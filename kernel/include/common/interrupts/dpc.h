@@ -10,7 +10,6 @@ typedef void (*dpc_cleanup_fn_t)(dpc_t* item);
 
 typedef struct {
     uintptr_t stack_pointer_top;
-    uint32_t counter;
 
     spinlock_no_int_t queue_lock;
     list_t queue;
@@ -47,18 +46,8 @@ bool dpc_queue(dpc_t* dpc);
 /// @brief Set the DPC's target core
 void dpc_set_target_core(dpc_t* dpc, uint32_t target_core);
 
-/**
- * @brief Process queued DPCs for the current cpu
- */
+/// @brief Process queued DPCs for the current cpu
 void dpc_process();
 
-/**
- * @brief Disable DPC. (increments the status counter)
- */
-void dpc_disable();
-
-/**
- * @brief Enable DPC. (decrements the status counter)
- * @note DPC will only be processed when the status reaches zero
- */
-void dpc_enable();
+/// @brief Whether the current cpu has deferred work queued
+bool dpc_has_pending();

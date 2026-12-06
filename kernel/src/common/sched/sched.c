@@ -3,6 +3,7 @@
 #include <common/init.h>
 #include <common/interrupts/dpc.h>
 #include <common/interrupts/interrupt.h>
+#include <common/ipl.h>
 #include <common/log.h>
 #include <common/sched/reaper.h>
 #include <common/sched/sched.h>
@@ -13,30 +14,6 @@
 #include <lib/helpers.h>
 #include <lib/list.h>
 #include <memory/heap.h>
-
-[[clang::always_inline]] void sched_preempt_disable() {
-    assert(CPU_LOCAL_READ(scheduler.preempt_counter) < UINT32_MAX);
-    CPU_LOCAL_INC(scheduler.preempt_counter);
-}
-
-[[clang::always_inline]] void sched_preempt_enable() {
-    size_t count = CPU_LOCAL_READ(scheduler.preempt_counter);
-    assert(count > 0);
-
-    bool yield = false;
-    if(count == 1 && CPU_LOCAL_READ(scheduler.yield_pending)) {
-        // @hack: only allow yielding if interrupts are enabled
-        if(arch_interrupt_get_state().enabled) {
-            (void) CPU_LOCAL_EXCHANGE(scheduler.yield_pending, false);
-            yield = true;
-        }
-    }
-
-    CPU_LOCAL_DEC(scheduler.preempt_counter);
-
-    if(yield)
-        sched_yield();
-}
 
 [[noreturn]] static void idle_thread_entry() {
     while(1) {
@@ -273,21 +250,13 @@ void sched_yield_internal(thread_state_t yield_state) {
 #pragma clang diagnostic pop
 
 void sched_yield() {
-    arch_interrupt_state_t previous_state = arch_interrupt_disable();
-
     // @todo: figure out a cleaner way to do this, because this sucks
-    assert(CPU_LOCAL_READ(scheduler.preempt_counter) == 0);
-    assert(CPU_LOCAL_READ(dpc_queue.counter) == 0);
-    assert(previous_state.enabled == true);
+    assert(ipl_read() == IPL_PASSIVE);
 
     sched_yield_internal(THREAD_STATE_READY);
 }
 
 [[noreturn]] void sched_terminate_current_thread() {
-    (void) arch_interrupt_disable();
-
-    CPU_LOCAL_WRITE(scheduler.preempt_counter, 0u);
-    CPU_LOCAL_WRITE(dpc_queue.counter, 0u);
     sched_yield_internal(THREAD_STATE_DYING);
     ASSERT_UNREACHABLE();
 }
@@ -311,7 +280,9 @@ void sched_thread_drop(thread_t* thread) {
 
 void sched_thread_init_common(thread_t* prev) {
     sched_thread_drop(prev);
+
     (void) arch_interrupt_enable();
+
     sched_arch_reset_preempt_timer();
 }
 
@@ -337,11 +308,9 @@ void sched_thread_init_common(thread_t* prev) {
 
     CPU_LOCAL_WRITE(scheduler.threaded, true);
 
-    CPU_LOCAL_WRITE(scheduler.preempt_counter, 0u);
-    CPU_LOCAL_WRITE(dpc_queue.counter, 0u);
-
-    assert(CPU_LOCAL_READ(scheduler.preempt_counter) == 0);
-    assert(CPU_LOCAL_READ(dpc_queue.counter) == 0);
+    CPU_LOCAL_WRITE(ipl.current, (uint32_t) IPL_PASSIVE);
+    CPU_LOCAL_WRITE(ipl.hw, (uint32_t) IPL_PASSIVE);
+    ipl_arch_set_hw(IPL_PASSIVE);
 
     sched_arch_context_switch(bsp_thread, idle_thread, THREAD_STATE_TERMINATED);
     while(1) {

@@ -1,9 +1,8 @@
 #include <common/arch.h>
 #include <common/assert.h>
 #include <common/cpu_local.h>
-#include <common/interrupts/dpc.h>
 #include <common/interrupts/interrupt.h>
-#include <common/sched/sched.h>
+#include <common/ipl.h>
 #include <common/sync/spinlock.h>
 #include <lib/helpers.h>
 #include <stdint.h>
@@ -40,55 +39,50 @@ static inline void spinlock_lock_raw(ATOMIC_PARAM uint32_t* lock) {
     } while(0)
 
 void spinlock_lock(spinlock_t* lock) {
-    assert(!CPU_LOCAL_READ(in_hardirq) && "spinlock_t cannot be used in hardirq context");
-    assert(!CPU_LOCAL_READ(in_softirq) && "spinlock_t cannot be used in softirq context");
+    assert(ipl_read() < IPL_DEVICE && "spinlock_t cannot be used from interrupt context");
 
-    sched_preempt_disable();
+    ipl_t raised = ipl_raise(IPL_DISPATCH);
     spinlock_lock_raw(&lock->lock);
+    lock->saved_ipl = raised;
     SPINLOCK_MARK_ACQUIRED(lock);
 }
 
 void spinlock_unlock(spinlock_t* lock) {
-    assert(!CPU_LOCAL_READ(in_hardirq) && "spinlock_t cannot be used in hardirq context");
-    assert(!CPU_LOCAL_READ(in_softirq) && "spinlock_t cannot be used in softirq context");
+    assert(lock->saved_ipl < IPL_DEVICE && "spinlock_t cannot be used from interrupt context");
 
+    ipl_t saved = lock->saved_ipl;
     SPINLOCK_MARK_RELEASED(lock);
     spinlock_unlock_raw(&lock->lock);
-    sched_preempt_enable();
+    ipl_lower(saved);
 }
 
 void spinlock_no_dpc_lock(spinlock_no_dpc_t* lock) {
-    assert(!CPU_LOCAL_READ(in_hardirq) && "spinlock_no_dpc_t cannot be used in hardirq context");
+    assert(ipl_read() < IPL_DEVICE && "spinlock_no_dpc_t cannot be used from interrupt context");
 
-    sched_preempt_disable();
-    dpc_disable();
+    ipl_t raised = ipl_raise(IPL_DISPATCH);
     spinlock_lock_raw(&lock->lock);
+    lock->saved_ipl = raised;
     SPINLOCK_MARK_ACQUIRED(lock);
 }
 
 void spinlock_no_dpc_unlock(spinlock_no_dpc_t* lock) {
-    assert(!CPU_LOCAL_READ(in_hardirq) && "spinlock_no_dpc_t cannot be used in hardirq context");
+    assert(lock->saved_ipl < IPL_DEVICE && "spinlock_no_dpc_t cannot be used from interrupt context");
 
+    ipl_t saved = lock->saved_ipl;
     SPINLOCK_MARK_RELEASED(lock);
     spinlock_unlock_raw(&lock->lock);
-    dpc_enable();
-    sched_preempt_enable();
+    ipl_lower(saved);
 }
 
-
-[[nodiscard]] arch_interrupt_state_t spinlock_noint_lock(spinlock_no_int_t* lock) {
-    sched_preempt_disable();
-    dpc_disable();
-    arch_interrupt_state_t state = arch_interrupt_disable();
+[[nodiscard]] ipl_t spinlock_noint_lock(spinlock_no_int_t* lock) {
+    ipl_t saved = ipl_raise(IPL_HIGH_LEVEL);
     spinlock_lock_raw(&lock->lock);
     SPINLOCK_MARK_ACQUIRED(lock);
-    return state;
+    return saved;
 }
 
-void spinlock_noint_unlock(spinlock_no_int_t* lock, arch_interrupt_state_t interrupt_state) {
+void spinlock_noint_unlock(spinlock_no_int_t* lock, ipl_t ipl) {
     SPINLOCK_MARK_RELEASED(lock);
     spinlock_unlock_raw(&lock->lock);
-    arch_interrupt_restore(interrupt_state);
-    dpc_enable();
-    sched_preempt_enable();
+    ipl_lower(ipl);
 }

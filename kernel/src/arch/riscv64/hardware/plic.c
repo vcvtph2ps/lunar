@@ -39,6 +39,7 @@ typedef struct {
 static arch_plic_t g_plic;
 static interrupt_handler_fn_t g_plic_handlers[ARCH_PLIC_MAX_IRQS];
 static void* g_plic_contexts[ARCH_PLIC_MAX_IRQS];
+static uint32_t g_plic_priorities[ARCH_PLIC_MAX_IRQS];
 
 static const char* g_plic_compatibles[] = { "sifive,plic-1.0.0", "riscv,plic0", "sifive,plic0", nullptr };
 
@@ -89,13 +90,7 @@ static void plic_external_interrupt_handler(arch_interrupt_frame_t* frame, void*
         return;
     }
 
-    if(irq < ARCH_PLIC_MAX_IRQS && g_plic_handlers[irq] != nullptr) {
-        g_plic_handlers[irq](frame, g_plic_contexts[irq]);
-    } else {
-        LOG_WARN("no handler registered for interrupt %u\n", irq);
-    }
-
-    arch_plic_complete(irq);
+    arch_plic_run_claimed(irq, frame);
 }
 
 typedef struct {
@@ -234,7 +229,26 @@ void arch_plic_set_priority(uint32_t irq, uint32_t priority) {
         return;
     }
 
+    g_plic_priorities[irq] = priority;
     io_write32(&g_plic.mmio, plic_priority_offset(irq), priority);
+}
+
+uint32_t arch_plic_get_priority(uint32_t irq) {
+    if(irq == 0 || irq >= ARCH_PLIC_MAX_IRQS) {
+        return 0;
+    }
+
+    return g_plic_priorities[irq];
+}
+
+void arch_plic_run_claimed(uint32_t irq, arch_interrupt_frame_t* frame) {
+    if(irq < ARCH_PLIC_MAX_IRQS && g_plic_handlers[irq] != nullptr) {
+        g_plic_handlers[irq](frame, g_plic_contexts[irq]);
+    } else {
+        LOG_WARN("no handler registered for interrupt %u\n", irq);
+    }
+
+    arch_plic_complete(irq);
 }
 
 typedef struct {
@@ -285,4 +299,13 @@ void arch_plic_complete(uint32_t irq) {
 
     uint32_t context = plic_s_context(CPU_LOCAL_READ(hart_id));
     io_write32(&g_plic.mmio, plic_context_offset(context) + PLIC_CONTEXT_CLAIM_OFFSET, irq);
+}
+
+void arch_plic_set_threshold(uint32_t threshold) {
+    if(!g_plic.initialized) {
+        return;
+    }
+
+    uint32_t context = plic_s_context(CPU_LOCAL_READ(hart_id));
+    io_write32(&g_plic.mmio, plic_context_offset(context) + PLIC_CONTEXT_THRESHOLD_OFFSET, threshold);
 }

@@ -71,7 +71,7 @@ size_t bitmap_find_free(bitmap_t* bitmap) {
             continue;
 
         uint64_t free_bits = ~word;
-        size_t bit_offset = __builtin_ctzll(free_bits);
+        size_t bit_offset = COUNT_TRAILING_ZEROS(free_bits);
 
         return word_index * 64 + bit_offset;
     }

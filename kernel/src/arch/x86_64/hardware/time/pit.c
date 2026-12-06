@@ -23,7 +23,7 @@ static inline void pit_set_reload(uint16_t reload_value) {
 static time_timer_t* g_pit_timer = nullptr;
 
 static void pit_sleep(time_timer_t* self, uint64_t microseconds) {
-    arch_interrupt_state_t irq_state = spinlock_noint_lock(&self->lock);
+    ipl_t irq_state = spinlock_noint_lock(&self->lock);
 
     uint64_t total_ticks = (PIT_FREQUENCY * microseconds) / 1000000ULL;
     if(total_ticks == 0)

@@ -3,6 +3,7 @@
 #include <common/init.h>
 #include <common/interrupts/interrupt.h>
 #include <common/interrupts/ipi.h>
+#include <common/ipl.h>
 #include <common/sched/sched.h>
 #include <common/sync/spinlock.h>
 #include <lib/atomic_stack.h>
@@ -61,7 +62,7 @@ static void ipi_send_internal(uint32_t core_id, ipi_message_t message, ipi_compl
 }
 
 void ipi_send(uint32_t core_id, ipi_message_t message) {
-    sched_preempt_disable();
+    ipl_t ipl = ipl_ensure(IPL_DISPATCH);
 
     ipi_completion_t completion;
     ipi_completion_init(&completion);
@@ -69,11 +70,11 @@ void ipi_send(uint32_t core_id, ipi_message_t message) {
     ipi_send_internal(core_id, message, &completion);
     ipi_completion_wait(&completion);
 
-    sched_preempt_enable();
+    ipl_lower(ipl);
 }
 
 void ipi_broadcast(ipi_message_t message) {
-    sched_preempt_disable();
+    ipl_t ipl = ipl_ensure(IPL_DISPATCH);
 
     ipi_completion_t completion;
     ipi_completion_init(&completion);
@@ -87,7 +88,7 @@ void ipi_broadcast(ipi_message_t message) {
 
     ipi_completion_wait(&completion);
 
-    sched_preempt_enable();
+    ipl_lower(ipl);
 }
 
 void ipi_send_panic(uint32_t core_id) {
@@ -144,7 +145,7 @@ static bool should_flush_all(stack_t* stack) {
 }
 
 void ipi_handle() {
-    sched_preempt_disable();
+    ipl_t ipl = ipl_ensure(IPL_DISPATCH);
 
     stack_t stack = atomic_stack_take_all(&CPU_LOCAL_GET_SELF()->ipi.queue);
 
@@ -170,11 +171,11 @@ void ipi_handle() {
         atomic_stack_push(&CPU_LOCAL_GET_SELF()->ipi.free_queue, &request->node);
     }
 
-    sched_preempt_enable();
+    ipl_lower(ipl);
 }
 
 void ipi_reclaim() {
-    sched_preempt_disable();
+    ipl_t ipl = ipl_ensure(IPL_DISPATCH);
 
     stack_t stack = atomic_stack_take_all(&CPU_LOCAL_GET_SELF()->ipi.free_queue);
     while(true) {
@@ -186,5 +187,5 @@ void ipi_reclaim() {
         pmm_free_page(PTM_FROM_HHDM(request));
     }
 
-    sched_preempt_enable();
+    ipl_lower(ipl);
 }

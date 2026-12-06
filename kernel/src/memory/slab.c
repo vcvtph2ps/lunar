@@ -1,5 +1,6 @@
 #include <common/assert.h>
 #include <common/interrupts/dpc.h>
+#include <common/ipl.h>
 #include <common/sched/sched.h>
 #include <common/sync/spinlock.h>
 #include <lib/list.h>
@@ -360,14 +361,12 @@ void* slab_cache_alloc(slab_cache_t* cache) {
         return slab_cache_alloc_from_slab(cache);
     }
 
-    sched_preempt_disable();
-    dpc_disable();
+    ipl_t ipl = ipl_ensure(IPL_DISPATCH);
 
     slab_cpu_cache_t* cc = &cache->cpu_caches[arch_get_core_id()];
     void* ptr = slab_cpu_alloc(cc);
     if(ptr != nullptr) {
-        dpc_enable();
-        sched_preempt_enable();
+        ipl_lower(ipl);
         return ptr;
     }
     spinlock_no_dpc_lock(&cache->magazine_lock);
@@ -378,8 +377,7 @@ void* slab_cache_alloc(slab_cache_t* cache) {
         cc->primary = CONTAINER_OF(list_pop_front(&cache->magazine_full_list), slab_magazine_t, list_node);
         spinlock_no_dpc_unlock(&cache->magazine_lock);
         ptr = cc->primary->objects[--cc->primary->rounds];
-        dpc_enable();
-        sched_preempt_enable();
+        ipl_lower(ipl);
         return ptr;
     }
 
@@ -389,15 +387,13 @@ void* slab_cache_alloc(slab_cache_t* cache) {
     cc->primary->rounds = count;
 
     if(count == 0) {
-        dpc_enable();
-        sched_preempt_enable();
+        ipl_lower(ipl);
         return nullptr;
     }
 
     ptr = cc->primary->objects[--cc->primary->rounds];
 
-    dpc_enable();
-    sched_preempt_enable();
+    ipl_lower(ipl);
     return ptr;
 }
 
@@ -407,13 +403,11 @@ void slab_cache_free(slab_cache_t* cache, void* ptr) {
         return;
     }
 
-    sched_preempt_disable();
-    dpc_disable();
+    ipl_t ipl = ipl_ensure(IPL_DISPATCH);
 
     slab_cpu_cache_t* cc = &cache->cpu_caches[arch_get_core_id()];
     if(slab_cpu_free(cc, ptr)) {
-        dpc_enable();
-        sched_preempt_enable();
+        ipl_lower(ipl);
         return;
     }
 
@@ -426,8 +420,7 @@ void slab_cache_free(slab_cache_t* cache, void* ptr) {
         spinlock_no_dpc_unlock(&cache->magazine_lock);
 
         cc->primary->objects[cc->primary->rounds++] = ptr;
-        dpc_enable();
-        sched_preempt_enable();
+        ipl_lower(ipl);
         return;
     }
 
@@ -442,8 +435,7 @@ void slab_cache_free(slab_cache_t* cache, void* ptr) {
     cc->primary = temp;
     cc->primary->objects[cc->primary->rounds++] = ptr;
 
-    dpc_enable();
-    sched_preempt_enable();
+    ipl_lower(ipl);
 }
 
 void slab_init() {

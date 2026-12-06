@@ -3,6 +3,7 @@
 #include <arch/x86_64/sched/thread.h>
 #include <common/interrupts/dpc.h>
 #include <common/interrupts/ipi.h>
+#include <common/ipl.h>
 #include <common/sched/sched.h>
 #include <common/sync/spinlock.h>
 #include <common/time/time.h>
@@ -27,8 +28,7 @@ struct [[gnu::aligned(64)]] arch_cpu_local {
 
     dpc_queue_t dpc_queue;
 
-    bool in_hardirq;
-    bool in_softirq;
+    ipl_state_t ipl;
 
     pmm_t pmm;
 

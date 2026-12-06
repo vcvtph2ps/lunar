@@ -5,6 +5,9 @@
 #define ARCH_INTERRUPT_CAUSE_STI 5
 #define ARCH_INTERRUPT_CAUSE_SEI 9
 
+/// @brief offset for PLIC sources
+#define ARCH_INTERRUPT_PLIC_IRQ_BASE 1024
+
 typedef struct {
     uint64_t registers[32];
     uint64_t sepc;

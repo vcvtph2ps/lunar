@@ -24,7 +24,7 @@ size_t framebuffer_get_count(void) {
 }
 
 framebuffer_t* framebuffer_get(size_t index) {
-    arch_interrupt_state_t state = spinlock_noint_lock(&g_framebuffer_lock);
+    ipl_t state = spinlock_noint_lock(&g_framebuffer_lock);
 
     LIST_FOR_EACH(&g_framebuffer_list, node) {
         framebuffer_t* framebuffer = CONTAINER_OF(node, framebuffer_t, node);
@@ -43,7 +43,7 @@ bool framebuffer_get_mode(framebuffer_t* framebuffer, framebuffer_mode_t* mode) 
         return false;
     }
 
-    arch_interrupt_state_t state = spinlock_noint_lock(&g_framebuffer_lock);
+    ipl_t state = spinlock_noint_lock(&g_framebuffer_lock);
     *mode = framebuffer->mode;
     spinlock_noint_unlock(&g_framebuffer_lock, state);
     return true;

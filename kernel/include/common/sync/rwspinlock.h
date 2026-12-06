@@ -1,6 +1,7 @@
 #pragma once
 #include <common/arch.h>
 #include <common/interrupts/interrupt.h>
+#include <common/ipl.h>
 #include <lib/helpers.h>
 #include <stdint.h>
 
@@ -8,10 +9,12 @@ typedef struct rwspinlock rwspinlock_t;
 
 typedef struct {
     rwspinlock_t* inner;
+    ipl_t saved_ipl;
 } rwspinlock_read_t;
 
 typedef struct {
     rwspinlock_t* inner;
+    ipl_t saved_ipl;
 } rwspinlock_write_t;
 
 typedef struct rwspinlock {

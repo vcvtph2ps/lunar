@@ -1,4 +1,5 @@
 #include <arch/riscv64/cpu_local.h>
+#include <arch/riscv64/hardware/plic.h>
 #include <arch/riscv64/hardware/sbi.h>
 #include <arch/riscv64/internal/csr.h>
 #include <arch/riscv64/interrupts/interrupt.h>
@@ -9,6 +10,7 @@
 #include <common/interrupts/dpc.h>
 #include <common/interrupts/interrupt.h>
 #include <common/interrupts/ipi.h>
+#include <common/ipl.h>
 #include <common/log.h>
 #include <common/sched/sched.h>
 #include <common/sync/spinlock.h>
@@ -51,7 +53,7 @@ interrupt_handler_fn_t g_handlers[256] = {};
 void* g_handler_contexts[256] = {};
 
 void interrupt_set_hardirq_handler(uint8_t vector, interrupt_handler_fn_t handler, void* ctx) {
-    arch_interrupt_state_t state = spinlock_noint_lock(&g_interrupt_handler_lock);
+    ipl_t state = spinlock_noint_lock(&g_interrupt_handler_lock);
     assert(g_handlers[vector] == nullptr && "Interrupt handler already registered for vector");
     g_handlers[vector] = handler;
     g_handler_contexts[vector] = ctx;
@@ -64,7 +66,7 @@ static void softirq_handler(arch_interrupt_frame_t* frame, void* ctx) {
 }
 
 void interrupt_set_softirq_handler(uint8_t vector, dpc_t* dpc) {
-    arch_interrupt_state_t state = spinlock_noint_lock(&g_interrupt_handler_lock);
+    ipl_t state = spinlock_noint_lock(&g_interrupt_handler_lock);
     assert(g_handlers[vector] == nullptr && "Interrupt handler already registered for vector");
     g_handlers[vector] = softirq_handler;
     g_handler_contexts[vector] = dpc;
@@ -162,6 +164,59 @@ static void dispatch_handler(uint32_t vector, arch_interrupt_frame_t* frame) {
     }
 }
 
+static bool interrupt_enter(bool* out_is_threaded) {
+    bool is_threaded = CPU_LOCAL_READ(scheduler.threaded);
+    *out_is_threaded = is_threaded;
+
+    if(!is_threaded) {
+        return false;
+    }
+
+    riscv64_thread_t* current = CPU_LOCAL_GET_CURRENT_THREAD();
+    bool is_outmost = !current->common.in_interrupt_handler;
+    if(is_outmost) {
+        current->common.in_interrupt_handler = true;
+    }
+    return is_outmost;
+}
+
+static void interrupt_exit(ipl_t saved, bool is_threaded, bool is_outmost_handler, arch_interrupt_frame_t* frame, bool is_user) {
+    if(!is_threaded) {
+        ipl_lower(saved);
+        return;
+    }
+
+    ipl_lower(saved);
+
+    if(is_outmost_handler) {
+        CPU_LOCAL_GET_CURRENT_THREAD()->common.in_interrupt_handler = false;
+    }
+
+    if(is_user) {
+        (void) signal_userspace_prepare_return(frame);
+    }
+}
+
+static void interrupt_ack_local(uint32_t cause) {
+    switch(cause) {
+        case ARCH_INTERRUPT_CAUSE_SSI: ARCH_CSR_CLEAR_BITS(sip, ARCH_CSR_SIP_SSIP); break;
+        case ARCH_INTERRUPT_CAUSE_STI: ARCH_CSR_CLEAR_BITS(sip, ARCH_CSR_SIP_STIP); break;
+        default:                       break;
+    }
+}
+
+static void run_interrupt(uint16_t vector, arch_interrupt_frame_t* frame) {
+    /// Vectors at or above ARCH_INTERRUPT_PLIC_IRQ_BASE are an already claimed PLIC source
+    if(vector >= ARCH_INTERRUPT_PLIC_IRQ_BASE) {
+        arch_plic_run_claimed(vector - ARCH_INTERRUPT_PLIC_IRQ_BASE, frame);
+        return;
+    }
+
+    uint32_t cause = vector;
+    interrupt_ack_local(cause);
+    dispatch_handler(cause, frame);
+}
+
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wmissing-prototypes"
 
@@ -169,45 +224,42 @@ void riscv64_dispatch_interrupt(arch_interrupt_frame_t* frame) {
     uint64_t cause = frame->scause & ~(1ull << 63);
     bool is_user = (frame->sstatus & ARCH_CSR_SSTATUS_SPP) == 0;
 
-    bool is_threaded = CPU_LOCAL_READ(scheduler.threaded);
-    bool is_outmost_handler = false;
-
-    if(is_threaded) {
-        riscv64_thread_t* current = CPU_LOCAL_GET_CURRENT_THREAD();
-        is_outmost_handler = !current->common.in_interrupt_handler;
-        if(is_outmost_handler) {
-            current->common.in_interrupt_handler = true;
+    uint16_t vector;
+    if(cause == ARCH_INTERRUPT_CAUSE_SEI) {
+        uint32_t irq = arch_plic_claim();
+        if(irq == 0) {
+            return;
         }
-
-        sched_preempt_disable();
-        dpc_disable();
+        vector = (uint16_t) (ARCH_INTERRUPT_PLIC_IRQ_BASE + irq);
+    } else {
+        vector = (uint16_t) cause;
     }
 
-    // clear the sources that are ours to acknowledge. external interrupts are completed by the interrupt controller
-    switch(cause) {
-        case ARCH_INTERRUPT_CAUSE_SSI: ARCH_CSR_CLEAR_BITS(sip, ARCH_CSR_SIP_SSIP); break;
-        case ARCH_INTERRUPT_CAUSE_STI: ARCH_CSR_CLEAR_BITS(sip, ARCH_CSR_SIP_STIP); break;
-        default:                       break;
+    if((uint32_t) ipl_arch_vector_ipl(vector) <= (uint32_t) ipl_read()) {
+        ipl_pending_add(vector);
+        ipl_hw_raise();
+        return;
     }
 
-    CPU_LOCAL_WRITE(in_hardirq, true);
-    dispatch_handler((uint32_t) cause, frame);
-    CPU_LOCAL_WRITE(in_hardirq, false);
+    ipl_t saved = ipl_raise(ipl_arch_vector_ipl(vector));
 
-    if(is_threaded) {
-        CPU_LOCAL_WRITE(in_softirq, true);
-        (void) arch_interrupt_enable();
-        dpc_enable();
-        CPU_LOCAL_WRITE(in_softirq, false);
-        sched_preempt_enable();
+    bool is_threaded;
+    bool is_outmost_handler = interrupt_enter(&is_threaded);
 
-        if(is_outmost_handler) {
-            CPU_LOCAL_GET_CURRENT_THREAD()->common.in_interrupt_handler = false;
-        }
+    run_interrupt(vector, frame);
 
-        if(is_user) {
-            (void) signal_userspace_prepare_return(frame);
-        }
+    interrupt_exit(saved, is_threaded, is_outmost_handler, frame, is_user);
+}
+
+void ipl_arch_dispatch(uint16_t vector) {
+    bool is_threaded;
+    bool is_outmost_handler = interrupt_enter(&is_threaded);
+
+    run_interrupt(vector, nullptr);
+
+    if(is_threaded && is_outmost_handler) {
+        CPU_LOCAL_GET_CURRENT_THREAD()->common.in_interrupt_handler = false;
     }
 }
+
 #pragma clang diagnostic pop
