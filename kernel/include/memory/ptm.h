@@ -94,6 +94,14 @@ void ptm_unmap(vma_address_space_t* address_space, uintptr_t vaddr, size_t lengt
 bool ptm_physical(vma_address_space_t* address_space, uintptr_t vaddr, uintptr_t* paddr);
 
 /**
+ * @brief Checks whether the page covering the given address is mapped writable
+ * @param address_space The address space to query
+ * @param vaddr The virtual address to query
+ * @return true if the address is mapped and writable, false if it is unmapped or mapped read-only
+ */
+bool ptm_is_writable(vma_address_space_t* address_space, uintptr_t vaddr);
+
+/**
  * @brief Flushes the TLB entries for a range of virtual addresses in the specified address space
  * @param vaddr The starting virtual address to flush. Must be page-aligned
  * @param length The length of the range to flush in bytes. Must be a multiple of the page size

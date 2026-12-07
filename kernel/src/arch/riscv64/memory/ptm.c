@@ -253,6 +253,27 @@ bool ptm_physical(vma_address_space_t* address_space, uintptr_t vaddr, uintptr_t
     return result;
 }
 
+bool ptm_is_writable(vma_address_space_t* address_space, uintptr_t vaddr) {
+    assert(address_space != nullptr);
+    ptm_assert_address_range(address_space->is_user ? VMA_PRIVILEGE_USER : VMA_PRIVILEGE_KERNEL, vaddr, 1);
+
+    ipl_t ipl = ptm_internal_acquire_lock(&address_space->ptm);
+
+    arch_pte_entry_t* top = (arch_pte_entry_t*) PTM_TO_HHDM(address_space->ptm.top_level_page_table);
+    pt_radix_walk_path_t path;
+    pt_radix_walk_result_t res = pt_radix_walk(top, vaddr, 1, false, false, VMA_PROT_RW, VMA_PRIVILEGE_KERNEL, &path);
+
+    bool writable = false;
+    if(res != PT_RADIX_WALK_NOMEM) {
+        pt_radix_walk_step_t* last = &path.steps[path.step_count - 1];
+        arch_pte_entry_t entry = last->table[last->index];
+        writable = pte_is_present(entry) && (entry & ARCH_PTE_W) != 0u;
+    }
+
+    ptm_internal_release_lock(&address_space->ptm, ipl);
+    return writable;
+}
+
 void ptm_load_address_space(vma_address_space_t* address_space) {
     assert(address_space != nullptr && "ptm: cannot load a null address space");
     assert(address_space->ptm.top_level_page_table != 0);

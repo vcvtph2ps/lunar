@@ -827,7 +827,10 @@ size_t vma_copy_to(vma_address_space_t* dest_as, uintptr_t dest_addr, const void
     size_t i = 0;
     uintptr_t src_ptr = (uintptr_t) src;
     while(i < count) {
-        size_t offset = (dest_addr + i) % PAGE_SIZE_DEFAULT;
+        vma_region_t* region = addr_to_region(dest_as, dest_addr + i);
+        if(region == nullptr || !region->protection.write)
+            return i;
+
         uintptr_t phys;
         if(!ptm_physical(dest_as, dest_addr + i, &phys)) {
             if(dest_as->fix_page(dest_as, VMA_FAULT_NOT_PRESENT, dest_addr + i) != VMA_FAULT_RESOLVED)
@@ -836,6 +839,14 @@ size_t vma_copy_to(vma_address_space_t* dest_as, uintptr_t dest_addr, const void
             assert(success);
         }
 
+        if(!ptm_is_writable(dest_as, dest_addr + i)) {
+            if(dest_as->fix_page(dest_as, VMA_FAULT_WRITE_TO_RO, dest_addr + i) != VMA_FAULT_RESOLVED)
+                return i;
+            bool success = ptm_physical(dest_as, dest_addr + i, &phys);
+            assert(success);
+        }
+
+        size_t offset = (dest_addr + i) % PAGE_SIZE_DEFAULT;
         size_t len = MATH_MIN(count - i, PAGE_SIZE_DEFAULT - offset);
         memory_copy((void*) PTM_TO_HHDM(phys), (void*) src_ptr, len);
         i += len;
