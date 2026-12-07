@@ -39,10 +39,10 @@ void lock_acquire(lock_t* lock) {
 
     ipl_t interrupt_state = spinlock_noint_acquire(&lock->lock);
     if(EXPECT_LIKELY(ATOMIC_XCHG(&lock->state, LOCK_STATE_CONTESTED, ATOMIC_ACQ_REL) != LOCK_STATE_UNLOCKED)) {
+        ATOMIC_LOAD_ADD(&lock->waiters, 1, ATOMIC_RELEASE);
         spinlock_noint_release(&lock->lock, interrupt_state);
         ipl_lower(ipl);
 
-        ATOMIC_LOAD_ADD(&lock->waiters, 1, ATOMIC_RELEASE);
         sched_wait_single(&lock->wait_obj, UINT64_MAX);
 
         ipl = ipl_ensure(IPL_DISPATCH);
