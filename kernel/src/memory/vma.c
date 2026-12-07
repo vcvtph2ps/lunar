@@ -348,17 +348,7 @@ vma_region_t* vma_region_insert(vma_address_space_t* address_space, vma_region_t
     return region;
 }
 
-vma_result_t vma_rewrite_common(vma_address_space_t* address_space, void* address, size_t length, vma_rewrite_type_t type, vma_protection_t prot, vma_cache_t cache) {
-    if(length == 0)
-        return VMA_OK;
-
-    if((uintptr_t) address % PAGE_SIZE_DEFAULT != 0 || length % PAGE_SIZE_DEFAULT != 0)
-        VMA_ASSERT(address_space, "address and length must be page aligned (address=%#lx, length=%zu)", (uintptr_t) address, length);
-    if(!segment_in_bounds((uintptr_t) address, length, address_space->start, address_space->end))
-        VMA_ASSERT(address_space, "range [%#lx, %#lx) is outside the address space", (uintptr_t) address, (uintptr_t) address + length);
-
-    ipl_t ipl = address_space->lock(address_space);
-
+static vma_result_t vma_rewrite_common_locked(vma_address_space_t* address_space, void* address, size_t length, vma_rewrite_type_t type, vma_protection_t prot, vma_cache_t cache) {
     uintptr_t current_address = (uintptr_t) address;
 
     rb_node_t* node = rb_find(&address_space->regions_tree, current_address, RB_SEARCH_TYPE_NEAREST_LTE);
@@ -470,8 +460,22 @@ vma_result_t vma_rewrite_common(vma_address_space_t* address_space, void* addres
 
     r_skip:
     }
-    address_space->unlock(address_space, ipl);
     return VMA_OK;
+}
+
+vma_result_t vma_rewrite_common(vma_address_space_t* address_space, void* address, size_t length, vma_rewrite_type_t type, vma_protection_t prot, vma_cache_t cache) {
+    if(length == 0)
+        return VMA_OK;
+
+    if((uintptr_t) address % PAGE_SIZE_DEFAULT != 0 || length % PAGE_SIZE_DEFAULT != 0)
+        VMA_ASSERT(address_space, "address and length must be page aligned (address=%#lx, length=%zu)", (uintptr_t) address, length);
+    if(!segment_in_bounds((uintptr_t) address, length, address_space->start, address_space->end))
+        VMA_ASSERT(address_space, "range [%#lx, %#lx) is outside the address space", (uintptr_t) address, (uintptr_t) address + length);
+
+    ipl_t ipl = address_space->lock(address_space);
+    vma_result_t result = vma_rewrite_common_locked(address_space, address, length, type, prot, cache);
+    address_space->unlock(address_space, ipl);
+    return result;
 }
 
 vma_result_t vma_map_common(
@@ -502,13 +506,21 @@ vma_result_t vma_map_common(
     }
 
     if(flags & VMA_FLAG_FIXED) {
-        vma_result_t rewrite_result = vma_rewrite_common(address_space, (void*) address, length, VMA_REWRITE_TYPE_DELETE, (vma_protection_t) {}, VMA_CACHE_NORMAL);
-        if(rewrite_result != VMA_OK)
-            return rewrite_result;
+        if(!segment_in_bounds(address, length, address_space->start, address_space->end))
+            VMA_ASSERT(address_space, "mapping [%#lx, %#lx) is outside the address space", address, address + length);
     }
 
     vma_region_t* region = address_space->allocate_region();
     ipl_t ipl = address_space->lock(address_space);
+
+    if(flags & VMA_FLAG_FIXED) {
+        vma_result_t rewrite_result = vma_rewrite_common_locked(address_space, (void*) address, length, VMA_REWRITE_TYPE_DELETE, (vma_protection_t) {}, VMA_CACHE_NORMAL);
+        if(rewrite_result != VMA_OK) {
+            address_space->free_region(region);
+            address_space->unlock(address_space, ipl);
+            return rewrite_result;
+        }
+    }
 
     if(!(flags & VMA_FLAG_FIXED)) {
         bool result = vma_find_hole(address_space, address, length, align, &address);
