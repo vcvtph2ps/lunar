@@ -778,6 +778,10 @@ vma_fault_result_t vma_fix_page(vma_address_space_t* address_space, vma_fault_re
         if(!region->protection.write)
             return VMA_FAULT_UNRESOLVED;
         bool is_global = !region->address_space->is_user;
+
+        if(region->shared)
+            return ptm_rewrite(region->address_space, MATH_FLOOR(vaddr, PAGE_SIZE_DEFAULT), PAGE_SIZE_DEFAULT, region->protection, region->cache, is_global ? VMA_PRIVILEGE_KERNEL : VMA_PRIVILEGE_USER, is_global) ? VMA_FAULT_RESOLVED
+                                                                                                                                                                                                                    : VMA_FAULT_UNRESOLVED;
         return ptm_cow_fault(region->address_space, MATH_FLOOR(vaddr, PAGE_SIZE_DEFAULT), region->protection, region->cache, is_global) ? VMA_FAULT_RESOLVED : VMA_FAULT_UNRESOLVED;
     }
 

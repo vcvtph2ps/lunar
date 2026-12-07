@@ -146,6 +146,9 @@ vma_address_space_t* vmu_fork(vma_address_space_t* parent_address_space) {
 
     ipl_t parent_ipl = parent_address_space->lock(parent_address_space);
 
+    bool is_global = !parent_address_space->is_user;
+    vma_privilege_t privilege = is_global ? VMA_PRIVILEGE_KERNEL : VMA_PRIVILEGE_USER;
+
     rb_node_t* node = rb_find_first(&parent_address_space->regions_tree);
     while(node != nullptr) {
         vma_region_t* parent_region = CONTAINER_OF(node, vma_region_t, region_tree_node);
@@ -157,6 +160,11 @@ vma_address_space_t* vmu_fork(vma_address_space_t* parent_address_space) {
         memory_zero(&region->region_tree_node, sizeof(rb_node_t));
         memory_zero(&region->region_cache_node, sizeof(list_node_t));
         rb_insert(&address_space->regions_tree, &region->region_tree_node);
+
+        if(parent_region->shared && parent_region->protection.write) {
+            ptm_rewrite(parent_address_space, parent_region->base, parent_region->length, parent_region->protection, parent_region->cache, privilege, is_global);
+            ptm_rewrite(address_space, parent_region->base, parent_region->length, parent_region->protection, parent_region->cache, privilege, is_global);
+        }
     }
 
     parent_address_space->unlock(parent_address_space, parent_ipl);
