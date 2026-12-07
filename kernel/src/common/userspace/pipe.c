@@ -299,7 +299,6 @@ static void pipe_release(fd_store_file_t* file) {
 
     uint8_t* buffer = pipe->buffer;
     size_t capacity = pipe->capacity;
-    lock_release(&pipe->lock);
 
     if(no_writers) {
         /// Wake blocked readers so they observe the end of file
@@ -309,6 +308,8 @@ static void pipe_release(fd_store_file_t* file) {
         /// Wake blocked writers so they observe the broken pipe
         wait_obj_signal(&pipe->write_wait, 1);
     }
+
+    lock_release(&pipe->lock);
 
     if(no_readers && no_writers) {
         heap_free(buffer, capacity);

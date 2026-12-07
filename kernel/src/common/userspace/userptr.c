@@ -8,11 +8,11 @@
 #include <uapi/limits.h>
 
 userptr_t* userptr_create(uintptr_t user_pointer, size_t size) {
-    userptr_t* userptr = heap_alloc(sizeof(userptr_t));
-
     if(user_pointer + size > MEMORY_USERSPACE_END) {
         return nullptr;
     }
+
+    userptr_t* userptr = heap_alloc(sizeof(userptr_t));
 
     userptr->address_space = sched_arch_thread_current()->process->address_space;
     userptr->user_ptr = user_pointer;

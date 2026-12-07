@@ -320,6 +320,7 @@ static syscall_ret_t syscall_fs_getcwd(syscall_args_t* argument_data, void* buff
             heap_free(upath, sizeof(userptr_t));
             return SYSCALL_RET_ERROR(SYSCALL_ERROR_FAULT);
         }
+        heap_free(upath, sizeof(userptr_t));
         return SYSCALL_RET_VALUE(0);
     }
 
@@ -344,6 +345,7 @@ static syscall_ret_t syscall_fs_getcwd(syscall_args_t* argument_data, void* buff
     }
 
     heap_free(path, path_size);
+    heap_free(upath, sizeof(userptr_t));
     return SYSCALL_RET_VALUE(0);
 }
 
@@ -382,9 +384,11 @@ static syscall_ret_t syscall_fs_chdir(syscall_args_t* argument_data, void* path_
     }
 
     if(out_result_node->type != VFS_NODE_TYPE_DIR) {
+        vfs_node_put(out_result_node);
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_NOTDIR);
     }
 
+    vfs_node_put(process->current_working_dir);
     process->current_working_dir = out_result_node;
     return SYSCALL_RET_VALUE(0);
 }
@@ -965,6 +969,7 @@ static syscall_ret_t syscall_fs_readlinkat(syscall_args_t* argument_data, uint32
 
     vfs_path_t vfs_path;
     syscall_ret_t ret = path_from_dirfd(process, fd, pathname, &vfs_path);
+    heap_free(pathname, path_size);
     if(ret.is_error)
         return ret;
 
@@ -974,7 +979,6 @@ static syscall_ret_t syscall_fs_readlinkat(syscall_args_t* argument_data, uint32
     if(vfs_path.node) {
         vfs_node_put(vfs_path.node);
     }
-    heap_free(pathname, path_size);
 
     if(syscall_from_vfs_result(result).is_error) {
         return syscall_from_vfs_result(result);

@@ -183,8 +183,7 @@ static syscall_ret_t syscall_proc_getinfo(syscall_args_t* argument_data, uint64_
 
     process_t* process;
     if(pid == UINT64_MAX) {
-        process = sched_arch_thread_current()->process;
-        process_ref(process);
+        process = process_ref(sched_arch_thread_current()->process);
     } else {
         process = find_self_or_child(sched_arch_thread_current()->process, (uint32_t) pid);
         if(process == nullptr) {
@@ -193,19 +192,33 @@ static syscall_ret_t syscall_proc_getinfo(syscall_args_t* argument_data, uint64_
     }
 
     process_t* current_process = CPU_LOCAL_GET_CURRENT_THREAD()->common.process;
+    uint64_t value;
     switch(query) {
-        case SYSCALL_PROC_INFO_GROUP_ID:         LOG_UTRC("SYSCALL_PROC_INFO_GROUP_ID unimplemented!\n"); return SYSCALL_RET_VALUE(0);
-        case SYSCALL_PROC_INFO_EGROUP_ID:        LOG_UTRC("SYSCALL_PROC_INFO_EGROUP_ID unimplemented!\n"); return SYSCALL_RET_VALUE(0);
-        case SYSCALL_PROC_INFO_USER_ID:          LOG_UTRC("SYSCALL_PROC_INFO_USER_ID unimplemented!\n"); return SYSCALL_RET_VALUE(0);
-        case SYSCALL_PROC_INFO_EUSER_ID:         LOG_UTRC("SYSCALL_PROC_INFO_EUSER_ID unimplemented!\n"); return SYSCALL_RET_VALUE(0);
-        case SYSCALL_PROC_INFO_PROCESS_ID:       return SYSCALL_RET_VALUE(current_process->process_id);
-        case SYSCALL_PROC_INFO_PARENT_PROCESS:   return SYSCALL_RET_VALUE(current_process->parent ? current_process->parent->process_id : 0);
-        case SYSCALL_PROC_INFO_THREAD_ID:        return SYSCALL_RET_VALUE(CPU_LOCAL_GET_CURRENT_THREAD()->common.tid);
-        case SYSCALL_PROC_INFO_PROCESS_GROUP_ID: return SYSCALL_RET_VALUE(process_group_id(current_process));
+        case SYSCALL_PROC_INFO_GROUP_ID:
+            LOG_UTRC("SYSCALL_PROC_INFO_GROUP_ID unimplemented!\n");
+            value = 0;
+            break;
+        case SYSCALL_PROC_INFO_EGROUP_ID:
+            LOG_UTRC("SYSCALL_PROC_INFO_EGROUP_ID unimplemented!\n");
+            value = 0;
+            break;
+        case SYSCALL_PROC_INFO_USER_ID:
+            LOG_UTRC("SYSCALL_PROC_INFO_USER_ID unimplemented!\n");
+            value = 0;
+            break;
+        case SYSCALL_PROC_INFO_EUSER_ID:
+            LOG_UTRC("SYSCALL_PROC_INFO_EUSER_ID unimplemented!\n");
+            value = 0;
+            break;
+        case SYSCALL_PROC_INFO_PROCESS_ID:       value = current_process->process_id; break;
+        case SYSCALL_PROC_INFO_PARENT_PROCESS:   value = current_process->parent ? current_process->parent->process_id : 0; break;
+        case SYSCALL_PROC_INFO_THREAD_ID:        value = CPU_LOCAL_GET_CURRENT_THREAD()->common.tid; break;
+        case SYSCALL_PROC_INFO_PROCESS_GROUP_ID: value = process_group_id(current_process); break;
         default:                                 user_assert(false && "unreachable"); break;
     }
 
-    ASSERT_UNREACHABLE();
+    process_deref(process);
+    return SYSCALL_RET_VALUE(value);
 }
 
 SYSCALL_DEFINE(syscall_proc_fork, SYSCALL_PROC_FORK, int32_t);
@@ -485,15 +498,17 @@ static syscall_ret_t execve_internal(vfs_node_t* node, uintptr_t argv_ptr, uintp
     LOG_UTRC("process exec'd\n");
 
     thread_t* thread;
-    if(process_exec_from_file(sched_arch_thread_current()->process, node, &load_info, &thread)) {
-        sched_thread_schedule(thread);
-        sched_terminate_current_thread();
-    }
 
+    bool success = process_exec_from_file(sched_arch_thread_current()->process, node, &load_info, &thread);
     free_string_array(argv, argc);
     free_string_array(envp, envc);
 
-    return SYSCALL_RET_ERROR(SYSCALL_ERROR_NO_EXEC);
+    if(!success) {
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_NO_EXEC);
+    }
+
+    sched_thread_schedule(thread);
+    sched_terminate_current_thread();
 }
 
 SYSCALL_DEFINE(syscall_proc_execve, SYSCALL_PROC_EXECVE, void, void*, path, void*, argv, void*, envp);

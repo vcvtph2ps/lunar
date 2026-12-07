@@ -69,6 +69,7 @@ static syscall_ret_t syscall_sys_uname(syscall_args_t* argument_data, void* unam
     npf_snprintf(utsname.release, 65, "Terra <3 %s", LUNAR_BUILD_INFO_BUILD_DATE);
 
     userptr_write_full(ubuffer, &utsname);
+    heap_free(ubuffer, sizeof(userptr_t));
     return SYSCALL_RET_VOID();
 }
 
@@ -92,6 +93,7 @@ static syscall_ret_t syscall_sys_clock_gettime(syscall_args_t* argument_data, ti
         .tv_nsec = (uint32_t) (nanoseconds % 1000000000u),
     };
     userptr_write_full(ubuffer, &timespec);
+    heap_free(ubuffer, sizeof(userptr_t));
     return SYSCALL_RET_VOID();
 }
 
@@ -124,6 +126,7 @@ static syscall_ret_t syscall_sys_sleep(syscall_args_t* argument_data, uint64_t c
     timespec.tv_nsec = (uint32_t) (end_nanos % 1000000000u);
 
     userptr_write_full(ubuffer, &timespec);
+    heap_free(ubuffer, sizeof(userptr_t));
     if(interrupted) {
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_INTR);
     } else {

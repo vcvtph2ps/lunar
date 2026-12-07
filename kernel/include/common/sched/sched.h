@@ -57,7 +57,7 @@ void sched_yield();
 /**
  * @brief Terminates the current thread
  */
-void sched_terminate_current_thread();
+[[noreturn]] void sched_terminate_current_thread();
 
 /**
  * @brief Puts the current thread to sleep for the specified duration in milliseconds

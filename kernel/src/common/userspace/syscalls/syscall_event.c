@@ -83,6 +83,7 @@ static syscall_ret_t syscall_fs_kevent(syscall_args_t* argument_data, uint32_t k
         if(user_changes == nullptr || !userptr_read_full(user_changes, changes)) {
             heap_free(changes, size);
             fd_store_file_put(file);
+            heap_free(user_changes, sizeof(userptr_t));
             return SYSCALL_RET_ERROR(SYSCALL_ERROR_FAULT);
         }
         heap_free(user_changes, sizeof(userptr_t));
@@ -95,6 +96,7 @@ static syscall_ret_t syscall_fs_kevent(syscall_args_t* argument_data, uint32_t k
         if(user_timeout == nullptr || !userptr_read_full(user_timeout, &timespec)) {
             heap_free(changes, change_count * sizeof(uapi_kevent_t));
             fd_store_file_put(file);
+            heap_free(user_timeout, sizeof(userptr_t));
             return SYSCALL_RET_ERROR(SYSCALL_ERROR_FAULT);
         }
         heap_free(user_timeout, sizeof(userptr_t));
