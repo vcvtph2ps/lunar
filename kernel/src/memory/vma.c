@@ -20,6 +20,13 @@
 #include <memory/vmk.h>
 #include <uapi/signal.h>
 
+#define VMA_ASSERT(address_space, ...)   \
+    do {                                 \
+        if(!(address_space)->is_user)    \
+            assertf(false, __VA_ARGS__); \
+        return VMA_ERR_INVAL;            \
+    } while(0)
+
 static size_t vma_value_of_node(rb_node_t* node) {
     return CONTAINER_OF(node, vma_region_t, region_tree_node)->base;
 }
@@ -341,13 +348,14 @@ vma_region_t* vma_region_insert(vma_address_space_t* address_space, vma_region_t
     return region;
 }
 
-void vma_rewrite_common(vma_address_space_t* address_space, void* address, size_t length, vma_rewrite_type_t type, vma_protection_t prot, vma_cache_t cache) {
+vma_result_t vma_rewrite_common(vma_address_space_t* address_space, void* address, size_t length, vma_rewrite_type_t type, vma_protection_t prot, vma_cache_t cache) {
     if(length == 0)
-        return;
+        return VMA_OK;
 
-    assert((uintptr_t) address % PAGE_SIZE_DEFAULT == 0);
-    assert(length % PAGE_SIZE_DEFAULT == 0);
-    assert(segment_in_bounds((uintptr_t) address, length, address_space->start, address_space->end));
+    if((uintptr_t) address % PAGE_SIZE_DEFAULT != 0 || length % PAGE_SIZE_DEFAULT != 0)
+        VMA_ASSERT(address_space, "address and length must be page aligned (address=%#lx, length=%zu)", (uintptr_t) address, length);
+    if(!segment_in_bounds((uintptr_t) address, length, address_space->start, address_space->end))
+        VMA_ASSERT(address_space, "range [%#lx, %#lx) is outside the address space", (uintptr_t) address, (uintptr_t) address + length);
 
     ipl_t ipl = address_space->lock(address_space);
 
@@ -463,10 +471,10 @@ void vma_rewrite_common(vma_address_space_t* address_space, void* address, size_
     r_skip:
     }
     address_space->unlock(address_space, ipl);
+    return VMA_OK;
 }
 
-
-void* vma_map_common(
+vma_result_t vma_map_common(
     vma_address_space_t* address_space,
     void* hint,
     size_t length,
@@ -477,26 +485,26 @@ void* vma_map_common(
     vma_region_type_t type,
     uintptr_t direct_physical_address,
     vfs_page_cache_object_t* file_object,
-    size_t file_offset
+    size_t file_offset,
+    void** out_address
 ) {
-    assert(IS_POWER_OF_TWO(align) && align % PAGE_SIZE_DEFAULT == 0);
+    assert(address_space != nullptr);
 
     uintptr_t address = (uintptr_t) hint;
-    assert(address_space != nullptr);
-    if((flags & VMA_FLAG_FIXED) && address % align != 0) {
-        assert(false && "hint must be aligned to the requested alignment when VMA_FLAG_FIXED is set");
-        return nullptr;
-    }
-    if(length == 0 || length % PAGE_SIZE_DEFAULT != 0) {
-        assertf(false, "length must be non-zero and page aligned %zu", length);
-        return nullptr;
-    }
+    if(!IS_POWER_OF_TWO(align) || align % PAGE_SIZE_DEFAULT != 0)
+        VMA_ASSERT(address_space, "alignment must be a power of two and a multiple of the page size (%zu)", align);
+    if((flags & VMA_FLAG_FIXED) && address % align != 0)
+        VMA_ASSERT(address_space, "hint must be aligned to the requested alignment (%zu) when VMA_FLAG_FIXED is set", align);
+    if(length == 0 || length % PAGE_SIZE_DEFAULT != 0)
+        VMA_ASSERT(address_space, "length must be non-zero and page aligned (%zu)", length);
     if(address % align != 0) {
         address = ALIGN_UP(address, align);
     }
 
     if(flags & VMA_FLAG_FIXED) {
-        vma_rewrite_common(address_space, (void*) address, length, VMA_REWRITE_TYPE_DELETE, (vma_protection_t) {}, VMA_CACHE_NORMAL);
+        vma_result_t rewrite_result = vma_rewrite_common(address_space, (void*) address, length, VMA_REWRITE_TYPE_DELETE, (vma_protection_t) {}, VMA_CACHE_NORMAL);
+        if(rewrite_result != VMA_OK)
+            return rewrite_result;
     }
 
     vma_region_t* region = address_space->allocate_region();
@@ -507,11 +515,12 @@ void* vma_map_common(
         if(!result) {
             address_space->free_region(region);
             address_space->unlock(address_space, ipl);
-            return nullptr;
+            return VMA_ERR_NOMEM;
         }
     }
 
-    assert(segment_in_bounds(address, length, address_space->start, address_space->end));
+    if(!segment_in_bounds(address, length, address_space->start, address_space->end))
+        VMA_ASSERT(address_space, "mapping [%#lx, %#lx) is outside the address space", address, address + length);
     assert(address % align == 0 && length % PAGE_SIZE_DEFAULT == 0);
 
     region->address_space = address_space;
@@ -544,13 +553,14 @@ void* vma_map_common(
         if(!region_map(region, region->base, region->length)) {
             address_space->free_region(region);
             address_space->unlock(address_space, ipl);
-            return nullptr;
+            return VMA_ERR_NOMEM;
         }
     }
 
     vma_region_insert(address_space, region);
     address_space->unlock(address_space, ipl);
-    return (void*) address;
+    *out_address = (void*) address;
+    return VMA_OK;
 }
 
 /// @brief Unmaps the tail of every file region of `object` in one address space, starting at the page aligned file offset `offset`

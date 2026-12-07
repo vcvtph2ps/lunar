@@ -82,10 +82,11 @@ static syscall_ret_t syscall_vm_map(syscall_args_t* argument_data, void* hint, s
     process_t* current_process = CPU_LOCAL_GET_CURRENT_THREAD()->common.process;
     size_t aligned_size = ALIGN_UP(size, PAGE_SIZE_DEFAULT);
 
-    virt_addr_t vaddr;
+    void* vaddr = nullptr;
+    vma_result_t map_result;
     if(flags & UAPI_MAP_ANON) {
         vm_flags |= VMA_FLAG_ZERO;
-        vaddr = (virt_addr_t) vmu_map_anon(current_process->address_space, (void*) hint, aligned_size, vm_prot, VMA_CACHE_NORMAL, vm_flags);
+        map_result = vmu_map_anon(current_process->address_space, (void*) hint, aligned_size, vm_prot, VMA_CACHE_NORMAL, vm_flags, &vaddr);
     } else {
         if(fd == (size_t) -1)
             return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
@@ -104,26 +105,29 @@ static syscall_ret_t syscall_vm_map(syscall_args_t* argument_data, void* hint, s
             return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
         }
 
-        vaddr = (virt_addr_t) vmu_map_file(current_process->address_space, (void*) hint, aligned_size, vm_prot, VMA_CACHE_NORMAL, vm_flags, vfs_inode_cache(inode), offset);
+        map_result = vmu_map_file(current_process->address_space, (void*) hint, aligned_size, vm_prot, VMA_CACHE_NORMAL, vm_flags, vfs_inode_cache(inode), offset, &vaddr);
         fd_store_file_put(file);
     }
 
-    if(vaddr == 0) {
-        return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
+    switch(map_result) {
+        case VMA_OK:        return SYSCALL_RET_VALUE((virt_addr_t) vaddr);
+        case VMA_ERR_NOMEM: return SYSCALL_RET_ERROR(SYSCALL_ERROR_NOMEM);
+        case VMA_ERR_INVAL:
+        default:            return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
     }
-    return SYSCALL_RET_VALUE(vaddr);
 }
 
 SYSCALL_DEFINE(syscall_vm_unmap, SYSCALL_VM_UNMAP, void, void*, addr, size_t, size);
 static syscall_ret_t syscall_vm_unmap(syscall_args_t* argument_data, void* addr, size_t size) {
     (void) argument_data;
 
-    if((uintptr_t) addr % PAGE_SIZE_DEFAULT != 0 || size > SIZE_MAX - (PAGE_SIZE_DEFAULT - 1)) {
+    if(size > SIZE_MAX - (PAGE_SIZE_DEFAULT - 1)) {
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
     }
 
     process_t* current_process = CPU_LOCAL_GET_CURRENT_THREAD()->common.process;
-    vmu_unmap(current_process->address_space, addr, ALIGN_UP(size, PAGE_SIZE_DEFAULT));
+    if(vmu_unmap(current_process->address_space, addr, ALIGN_UP(size, PAGE_SIZE_DEFAULT)) != VMA_OK)
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
     return SYSCALL_RET_VOID();
 }
 
@@ -151,11 +155,12 @@ syscall_ret_t syscall_vm_protect(syscall_args_t* argument_data, void* addr, size
         vm_prot.execute = true;
     }
 
-    if((uintptr_t) addr % PAGE_SIZE_DEFAULT != 0 || size > SIZE_MAX - (PAGE_SIZE_DEFAULT - 1)) {
+    if(size > SIZE_MAX - (PAGE_SIZE_DEFAULT - 1)) {
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
     }
 
     process_t* current_process = CPU_LOCAL_GET_CURRENT_THREAD()->common.process;
-    vmu_rewrite_prot(current_process->address_space, (void*) addr, ALIGN_UP(size, PAGE_SIZE_DEFAULT), vm_prot);
+    if(vmu_rewrite_prot(current_process->address_space, (void*) addr, ALIGN_UP(size, PAGE_SIZE_DEFAULT), vm_prot) != VMA_OK)
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
     return SYSCALL_RET_VOID();
 }

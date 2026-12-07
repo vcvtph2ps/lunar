@@ -201,8 +201,12 @@ process_t* process_create_from_file(vfs_node_t* node, const ldr_process_load_inf
         return nullptr;
 
     size_t stack_virt_size = 1024 * PAGE_SIZE_DEFAULT;
-    uintptr_t user_stack =
-        (uintptr_t) vmu_map_anon(process_address_space, (void*) (MEMORY_USERSPACE_END - (10 * PAGE_SIZE_DEFAULT) - stack_virt_size), stack_virt_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_FIXED | VMA_FLAG_ZERO | VMA_FLAG_DYNAMICALLY_BACKED);
+    void* user_stack_ptr = nullptr;
+    if(vmu_map_anon(process_address_space, (void*) (MEMORY_USERSPACE_END - (10 * PAGE_SIZE_DEFAULT) - stack_virt_size), stack_virt_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_FIXED | VMA_FLAG_ZERO | VMA_FLAG_DYNAMICALLY_BACKED, &user_stack_ptr) != VMA_OK) {
+        vmu_address_space_destroy(process_address_space);
+        return nullptr;
+    }
+    uintptr_t user_stack = (uintptr_t) user_stack_ptr;
 
     uintptr_t entry_point;
 
@@ -258,8 +262,12 @@ bool process_exec_from_file(process_t* current, vfs_node_t* node, const ldr_proc
         return false;
 
     size_t stack_virt_size = 1024 * PAGE_SIZE_DEFAULT;
-    uintptr_t user_stack =
-        (uintptr_t) vmu_map_anon(process_address_space, (void*) (MEMORY_USERSPACE_END - (10 * PAGE_SIZE_DEFAULT) - stack_virt_size), stack_virt_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_FIXED | VMA_FLAG_ZERO | VMA_FLAG_DYNAMICALLY_BACKED);
+    void* user_stack_ptr = nullptr;
+    if(vmu_map_anon(process_address_space, (void*) (MEMORY_USERSPACE_END - (10 * PAGE_SIZE_DEFAULT) - stack_virt_size), stack_virt_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_FIXED | VMA_FLAG_ZERO | VMA_FLAG_DYNAMICALLY_BACKED, &user_stack_ptr) != VMA_OK) {
+        vmu_address_space_destroy(process_address_space);
+        return false;
+    }
+    uintptr_t user_stack = (uintptr_t) user_stack_ptr;
 
     uintptr_t entry_point;
 

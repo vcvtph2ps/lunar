@@ -28,9 +28,10 @@ vma_address_space_t* vmu_new();
  * @param prot The desired protection flags. File mappings are currently read-only
  * @param cache The desired caching behavior for the mapping
  * @param flags Additional flags for the mapping. See VMA_FLAG_* constants for possible values
- * @return The base virtual address of the new mapping, or NULL if the mapping failed (e.g. due to invalid parameters or lack of available virtual address space). Note that the kernel may choose a different virtual address than the one specified by
+ * @param out_address Set to the base virtual address of the new mapping on VMA_OK
+ * @return VMA_OK on success, VMA_ERR_INVAL for invalid arguments, or VMA_ERR_NOMEM if no virtual address space is available
  */
-void* vmu_map_anon(vma_address_space_t* address_space, void* hint, size_t length, vma_protection_t prot, vma_cache_t cache, vma_flags_t flags);
+vma_result_t vmu_map_anon(vma_address_space_t* address_space, void* hint, size_t length, vma_protection_t prot, vma_cache_t cache, vma_flags_t flags, void** out_address);
 
 /**
  * @brief Same as vma_map_anon, but allows specifying an alignment for the mapping. The kernel will attempt to place the mapping at a virtual address that is a multiple of align, but may choose a different aligned address if that one is unavailable
@@ -41,9 +42,10 @@ void* vmu_map_anon(vma_address_space_t* address_space, void* hint, size_t length
  * @param prot The desired protection flags. File mappings are currently read-only
  * @param cache The desired caching behavior for the mapping
  * @param flags Additional flags for the mapping. See VMA_FLAG_* constants for possible values
- * @return The base virtual address of the new mapping, or NULL if the mapping failed (e.g. due to invalid parameters or lack of available virtual address space). Note that the kernel may choose a different virtual address than the one specified by
+ * @param out_address Set to the base virtual address of the new mapping on VMA_OK
+ * @return VMA_OK on success, VMA_ERR_INVAL for invalid arguments, or VMA_ERR_NOMEM if no virtual address space is available
  */
-void* vmu_map_anon_aligned(vma_address_space_t* address_space, void* hint, size_t length, size_t align, vma_protection_t prot, vma_cache_t cache, vma_flags_t flags);
+vma_result_t vmu_map_anon_aligned(vma_address_space_t* address_space, void* hint, size_t length, size_t align, vma_protection_t prot, vma_cache_t cache, vma_flags_t flags, void** out_address);
 
 /**
  * @brief Maps a physical address directly to a virtual allocation. The kernel will attempt to place the mapping at a virtual address that is a multiple of align, but may choose a different aligned address if that one is unavailable or
@@ -54,10 +56,10 @@ void* vmu_map_anon_aligned(vma_address_space_t* address_space, void* hint, size_
  * @param cache The desired caching behavior for the mapping
  * @param physical_address The physical address to map. Must be page-aligned
  * @param flags Additional flags for the mapping. See VMA_FLAG_* constants for possible values
- * @return The base virtual address of the new mapping, or NULL if the mapping failed (e.g. due to invalid parameters or lack of available virtual address space). Note that the kernel may choose a different virtual address than the one specified by
- * hint, if the requested address is unavailable
+ * @param out_address Set to the base virtual address of the new mapping on VMA_OK
+ * @return VMA_OK on success, VMA_ERR_INVAL for invalid arguments, or VMA_ERR_NOMEM if no virtual address space is available
  */
-void* vmu_map_direct(vma_address_space_t* address_space, void* hint, size_t length, vma_protection_t prot, vma_cache_t cache, uintptr_t physical_address, vma_flags_t flags);
+vma_result_t vmu_map_direct(vma_address_space_t* address_space, void* hint, size_t length, vma_protection_t prot, vma_cache_t cache, uintptr_t physical_address, vma_flags_t flags, void** out_address);
 
 /**
  * @brief Maps a file's contents into an address space, backed on demand by the page cache
@@ -69,32 +71,36 @@ void* vmu_map_direct(vma_address_space_t* address_space, void* hint, size_t leng
  * @param flags Additional flags. VMA_FLAG_DYNAMICALLY_BACKED is implied
  * @param object The page cache object backing the file
  * @param offset The byte offset into the object that the mapping starts at. Must be page-aligned
- * @return The base virtual address of the new mapping, or nullptr on failure
+ * @param out_address Set to the base virtual address of the new mapping on VMA_OK
+ * @return VMA_OK on success, VMA_ERR_INVAL for invalid arguments, or VMA_ERR_NOMEM if no virtual address space is available
  */
-void* vmu_map_file(vma_address_space_t* address_space, void* hint, size_t length, vma_protection_t prot, vma_cache_t cache, vma_flags_t flags, vfs_page_cache_object_t* object, size_t offset);
+vma_result_t vmu_map_file(vma_address_space_t* address_space, void* hint, size_t length, vma_protection_t prot, vma_cache_t cache, vma_flags_t flags, vfs_page_cache_object_t* object, size_t offset, void** out_address);
 
 /**
  * @brief Unmaps a region of memory previously mapped into the given address space. The region to unmap is specified by the starting virtual address and length, and must be fully contained within an existing mapping in the address space
  * @param address The starting virtual address of the region to unmap. Must be page-aligned and within the address space
  * @param length The length of the region to unmap, in bytes. Must be greater than 0, page-aligned, and the region specified by address and length must be fully contained within an existing mapping in the address space
+ * @return VMA_OK on success or VMA_ERR_INVAL for invalid arguments
  */
-void vmu_unmap(vma_address_space_t* address_space, void* address, size_t length);
+vma_result_t vmu_unmap(vma_address_space_t* address_space, void* address, size_t length);
 
 /**
  * @brief Changes the protection flags of an existing mapping in the given address space. The region to change is specified by the starting virtual address and length, and must be fully contained within an existing mapping in the address space
  * @param address The starting virtual address of the region to change. Must be page-aligned
  * @param length The length of the region to change, in bytes. Must be greater than 0, page-aligned, and the region specified by address and length must be fully contained within an existing mapping in the address space
  * @param prot The new protection flags for the mapping
+ * @return VMA_OK on success or VMA_ERR_INVAL for invalid arguments
  */
-void vmu_rewrite_prot(vma_address_space_t* address_space, void* address, size_t length, vma_protection_t prot);
+vma_result_t vmu_rewrite_prot(vma_address_space_t* address_space, void* address, size_t length, vma_protection_t prot);
 
 /**
  * @brief Changes the cache flags of an existing mapping in the given address space. The region to change is specified by the starting virtual address and length, and must be fully contained within an existing mapping in the address space
  * @param address The starting virtual address of the region to change. Must be page-aligned
  * @param length The length of the region to change, in bytes. Must be greater than 0, page-aligned, and the region specified by address and length must be fully contained within an existing mapping in the address space
  * @param cache The new cache flags for the mapping
+ * @return VMA_OK on success or VMA_ERR_INVAL for invalid arguments
  */
-void vmu_rewrite_cache(vma_address_space_t* address_space, void* address, size_t length, vma_cache_t cache);
+vma_result_t vmu_rewrite_cache(vma_address_space_t* address_space, void* address, size_t length, vma_cache_t cache);
 
 /**
  * @brief Process any pending vm faults for the current thread

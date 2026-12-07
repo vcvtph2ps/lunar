@@ -83,13 +83,21 @@ static bool internal_allocate_for_image(vma_address_space_t* address_space, cons
     LOG_KTRC("target_allocation = 0x%lx, image_size = 0x%lx\n", target_allocation, image_size);
 
     if(elf_header->type == ELF_TYPE_DYN) {
-        uintptr_t allocated = (virt_addr_t) vmu_map_anon(address_space, VMA_NO_HINT, image_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_ZERO);
-        assert(allocated != 0 && "Failed to allocate memory for elf image");
-        allocation.image_offset = allocated;
+        void* allocated = nullptr;
+        vma_result_t map_result = vmu_map_anon(address_space, VMA_NO_HINT, image_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_ZERO, &allocated);
+        if(map_result != VMA_OK) {
+            LOG_KTRC("Failed to allocate memory for elf image");
+            return false;
+        }
+        allocation.image_offset = (uintptr_t) allocated;
     } else {
         LOG_KTRC("target_allocation = 0x%lx\n", target_allocation);
-        virt_addr_t result_vaddr = (virt_addr_t) vmu_map_anon(address_space, (void*) target_allocation, image_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_ZERO | VMA_FLAG_FIXED);
-        assert(result_vaddr != 0 && "Failed to allocate memory for elf image");
+        void* result_vaddr = nullptr;
+        vma_result_t map_result = vmu_map_anon(address_space, (void*) target_allocation, image_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_ZERO | VMA_FLAG_FIXED, &result_vaddr);
+        if(map_result != VMA_OK) {
+            LOG_KTRC("Failed to allocate memory for elf image");
+            return false;
+        }
     }
     LOG_KTRC("image_slide = 0x%lx, image_size = 0x%lx\n", allocation.image_offset, image_size);
 
@@ -107,7 +115,9 @@ static bool internal_elf_handle_pt_load(vma_address_space_t* address_space, vfs_
 
     uintptr_t start_vaddr = ALIGN_DOWN(allocation->image_offset + phdr->vaddr, PAGE_SIZE_DEFAULT);
     uintptr_t end_vaddr = ALIGN_UP(allocation->image_offset + phdr->vaddr + phdr->mem_size, PAGE_SIZE_DEFAULT);
-    vmu_rewrite_prot(address_space, (void*) start_vaddr, end_vaddr - start_vaddr, flags);
+    if(!vmu_rewrite_prot(address_space, (void*) start_vaddr, end_vaddr - start_vaddr, flags)) {
+        return false;
+    }
 
     // @todo: we must bounce buffer user io...
     void* phdr_data = heap_alloc(phdr->file_size);

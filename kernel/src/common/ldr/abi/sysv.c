@@ -68,10 +68,11 @@ static uintptr_t create_info_block(vma_address_space_t* address_space, const ldr
         return 0;
     }
 
-    uintptr_t arg_block = (uintptr_t) vmu_map_anon(address_space, VMA_NO_HINT, ALIGN_UP(size_of_info_block, PAGE_SIZE_DEFAULT), VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_ZERO);
-    if(arg_block == 0) {
+    void* arg_block_ptr = nullptr;
+    if(vmu_map_anon(address_space, VMA_NO_HINT, ALIGN_UP(size_of_info_block, PAGE_SIZE_DEFAULT), VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_ZERO, &arg_block_ptr) != VMA_OK) {
         return 0;
     }
+    uintptr_t arg_block = (uintptr_t) arg_block_ptr;
 
     uintptr_t offset = 0;
     for(int i = 0; i < load_info->argc; i++) {

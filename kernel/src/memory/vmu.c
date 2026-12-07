@@ -81,32 +81,32 @@ vma_address_space_t* vmu_new() {
     return &address_space->address_space;
 }
 
-void* vmu_map_anon(vma_address_space_t* address_space, void* hint, size_t length, vma_protection_t prot, vma_cache_t cache, vma_flags_t flags) {
-    return vma_map_common(address_space, hint, length, PAGE_SIZE_DEFAULT, prot, cache, flags, VMA_REGION_TYPE_ANON, 0, nullptr, 0);
+vma_result_t vmu_map_anon(vma_address_space_t* address_space, void* hint, size_t length, vma_protection_t prot, vma_cache_t cache, vma_flags_t flags, void** out_address) {
+    return vma_map_common(address_space, hint, length, PAGE_SIZE_DEFAULT, prot, cache, flags, VMA_REGION_TYPE_ANON, 0, nullptr, 0, out_address);
 }
 
-void* vmu_map_anon_aligned(vma_address_space_t* address_space, void* hint, size_t length, size_t align, vma_protection_t prot, vma_cache_t cache, vma_flags_t flags) {
-    return vma_map_common(address_space, hint, length, align, prot, cache, flags, VMA_REGION_TYPE_ANON, 0, nullptr, 0);
+vma_result_t vmu_map_anon_aligned(vma_address_space_t* address_space, void* hint, size_t length, size_t align, vma_protection_t prot, vma_cache_t cache, vma_flags_t flags, void** out_address) {
+    return vma_map_common(address_space, hint, length, align, prot, cache, flags, VMA_REGION_TYPE_ANON, 0, nullptr, 0, out_address);
 }
 
-void* vmu_map_direct(vma_address_space_t* address_space, void* hint, size_t length, vma_protection_t prot, vma_cache_t cache, uintptr_t physical_address, vma_flags_t flags) {
-    return vma_map_common(address_space, hint, length, PAGE_SIZE_DEFAULT, prot, cache, flags, VMA_REGION_TYPE_DIRECT, physical_address, nullptr, 0);
+vma_result_t vmu_map_direct(vma_address_space_t* address_space, void* hint, size_t length, vma_protection_t prot, vma_cache_t cache, uintptr_t physical_address, vma_flags_t flags, void** out_address) {
+    return vma_map_common(address_space, hint, length, PAGE_SIZE_DEFAULT, prot, cache, flags, VMA_REGION_TYPE_DIRECT, physical_address, nullptr, 0, out_address);
 }
 
-void* vmu_map_file(vma_address_space_t* address_space, void* hint, size_t length, vma_protection_t prot, vma_cache_t cache, vma_flags_t flags, vfs_page_cache_object_t* object, size_t offset) {
-    return vma_map_common(address_space, hint, length, PAGE_SIZE_DEFAULT, prot, cache, flags | VMA_FLAG_DYNAMICALLY_BACKED, VMA_REGION_TYPE_FILE, 0, object, offset);
+vma_result_t vmu_map_file(vma_address_space_t* address_space, void* hint, size_t length, vma_protection_t prot, vma_cache_t cache, vma_flags_t flags, vfs_page_cache_object_t* object, size_t offset, void** out_address) {
+    return vma_map_common(address_space, hint, length, PAGE_SIZE_DEFAULT, prot, cache, flags | VMA_FLAG_DYNAMICALLY_BACKED, VMA_REGION_TYPE_FILE, 0, object, offset, out_address);
 }
 
-void vmu_unmap(vma_address_space_t* address_space, void* address, size_t length) {
-    vma_rewrite_common(address_space, address, length, VMA_REWRITE_TYPE_DELETE, (vma_protection_t) {}, VMA_CACHE_NORMAL);
+vma_result_t vmu_unmap(vma_address_space_t* address_space, void* address, size_t length) {
+    return vma_rewrite_common(address_space, address, length, VMA_REWRITE_TYPE_DELETE, (vma_protection_t) {}, VMA_CACHE_NORMAL);
 }
 
-void vmu_rewrite_prot(vma_address_space_t* address_space, void* address, size_t length, vma_protection_t prot) {
-    vma_rewrite_common(address_space, address, length, VMA_REWRITE_TYPE_PROTECTION, prot, VMA_CACHE_NORMAL);
+vma_result_t vmu_rewrite_prot(vma_address_space_t* address_space, void* address, size_t length, vma_protection_t prot) {
+    return vma_rewrite_common(address_space, address, length, VMA_REWRITE_TYPE_PROTECTION, prot, VMA_CACHE_NORMAL);
 }
 
-void vmu_rewrite_cache(vma_address_space_t* address_space, void* address, size_t length, vma_cache_t cache) {
-    vma_rewrite_common(address_space, address, length, VMA_REWRITE_TYPE_CACHE, (vma_protection_t) {}, cache);
+vma_result_t vmu_rewrite_cache(vma_address_space_t* address_space, void* address, size_t length, vma_cache_t cache) {
+    return vma_rewrite_common(address_space, address, length, VMA_REWRITE_TYPE_CACHE, (vma_protection_t) {}, cache);
 }
 
 

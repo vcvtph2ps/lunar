@@ -167,15 +167,24 @@ void vmk_init() {
 }
 
 void* vmk_map_anon(void* hint, size_t length, vma_protection_t prot, vma_cache_t cache, vma_flags_t flags) {
-    return vma_map_common(&g_vmk_address_space, hint, length, PAGE_SIZE_DEFAULT, prot, cache, flags, VMA_REGION_TYPE_ANON, 0, nullptr, 0);
+    void* address;
+    if(vma_map_common(&g_vmk_address_space, hint, length, PAGE_SIZE_DEFAULT, prot, cache, flags, VMA_REGION_TYPE_ANON, 0, nullptr, 0, &address) != VMA_OK)
+        return nullptr;
+    return address;
 }
 
 void* vmk_map_anon_aligned(void* hint, size_t length, size_t align, vma_protection_t prot, vma_cache_t cache, vma_flags_t flags) {
-    return vma_map_common(&g_vmk_address_space, hint, length, align, prot, cache, flags, VMA_REGION_TYPE_ANON, 0, nullptr, 0);
+    void* address;
+    if(vma_map_common(&g_vmk_address_space, hint, length, align, prot, cache, flags, VMA_REGION_TYPE_ANON, 0, nullptr, 0, &address) != VMA_OK)
+        return nullptr;
+    return address;
 }
 
 void* vmk_map_direct(void* hint, size_t length, vma_protection_t prot, vma_cache_t cache, uintptr_t physical_address, vma_flags_t flags) {
-    return vma_map_common(&g_vmk_address_space, hint, length, PAGE_SIZE_DEFAULT, prot, cache, flags, VMA_REGION_TYPE_DIRECT, physical_address, nullptr, 0);
+    void* address;
+    if(vma_map_common(&g_vmk_address_space, hint, length, PAGE_SIZE_DEFAULT, prot, cache, flags, VMA_REGION_TYPE_DIRECT, physical_address, nullptr, 0, &address) != VMA_OK)
+        return nullptr;
+    return address;
 }
 
 void vmk_unmap(void* address, size_t length) {

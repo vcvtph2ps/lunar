@@ -77,6 +77,15 @@ typedef uint64_t vma_flags_t;
 
 #define VMA_NO_HINT 0
 
+/// @brief Outcome of a VM mapping / rewrite operation
+typedef enum {
+    VMA_OK = 0,
+    /// The arguments were invalid (bad address, length, alignment, or flags)
+    VMA_ERR_INVAL,
+    /// No suitable virtual address hole or physical memory was available
+    VMA_ERR_NOMEM,
+} vma_result_t;
+
 typedef struct vma_address_space vma_address_space_t;
 
 typedef struct {
@@ -166,10 +175,11 @@ typedef enum {
  * @param direct_physical_address Page aligned physical base for VMA_REGION_TYPE_DIRECT mappings, ignored for other types
  * @param file_object Page cache object backing a VMA_REGION_TYPE_FILE mapping, must be non-null for file mappings
  * @param file_offset Page aligned byte offset into `file_object` for a VMA_REGION_TYPE_FILE mapping
- * @return The base virtual address of the mapped region, or nullptr if a suitable hole could not be found or eager population failed
- * @note File mappings are always treated as dynamically backed, Non dynamically backed mappings are populated immediately, on population failure, the region is freed and nullptr is returned
+ * @param out_address Set to the base virtual address of the mapped region on VMA_OK
+ * @return VMA_OK on success, VMA_ERR_INVAL for invalid arguments, or VMA_ERR_NOMEM if a suitable hole could not be found or eager population failed
+ * @note File mappings are always treated as dynamically backed, Non dynamically backed mappings are populated immediately, on population failure the region is freed and VMA_ERR_NOMEM is returned
  */
-void* vma_map_common(
+vma_result_t vma_map_common(
     vma_address_space_t* address_space,
     void* hint,
     size_t length,
@@ -180,7 +190,8 @@ void* vma_map_common(
     vma_region_type_t type,
     uintptr_t direct_physical_address,
     vfs_page_cache_object_t* file_object,
-    size_t file_offset
+    size_t file_offset,
+    void** out_address
 );
 
 /**
@@ -191,9 +202,10 @@ void* vma_map_common(
  * @param type Rewrite operation: VMA_REWRITE_TYPE_DELETE unmaps the range, VMA_REWRITE_TYPE_PROTECTION changes protection, VMA_REWRITE_TYPE_CACHE changes cache policy
  * @param prot New protection flags, used when `type` is VMA_REWRITE_TYPE_PROTECTION
  * @param cache New cache policy, used when `type` is VMA_REWRITE_TYPE_CACHE
+ * @return VMA_OK on success or VMA_ERR_INVAL for invalid arguments (out of bounds / unaligned)
  * @note The range must be within the address space bounds. Overlapping regions are split as needed, affected mappings are updated / unmapped, and compatible adjacent regions may be merged back together
  */
-void vma_rewrite_common(vma_address_space_t* address_space, void* address, size_t length, vma_rewrite_type_t type, vma_protection_t prot, vma_cache_t cache);
+vma_result_t vma_rewrite_common(vma_address_space_t* address_space, void* address, size_t length, vma_rewrite_type_t type, vma_protection_t prot, vma_cache_t cache);
 
 /**
  * @brief Unmaps every file-backed page of the given page cache object that lies at or past `offset`, in every user address space
