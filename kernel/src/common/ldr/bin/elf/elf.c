@@ -258,7 +258,10 @@ bool elf_load_file(vma_address_space_t* address_space, vfs_node_t* node, elf_loa
         return false;
     }
 
-    assert(attributes.type == VFS_NODE_TYPE_FILE && attributes.size >= sizeof(elf64_elf_header_t));
+    if(attributes.type != VFS_NODE_TYPE_FILE && attributes.size < sizeof(elf64_elf_header_t)) {
+        LOG_FAIL("elf: elf file not file or too small\n");
+        return false;
+    }
 
     elf64_elf_header_t* elf_header = heap_alloc(sizeof(elf64_elf_header_t));
 
@@ -271,14 +274,12 @@ bool elf_load_file(vma_address_space_t* address_space, vfs_node_t* node, elf_loa
     io_req.no_block = false;
 
     vfs_result_t result = vfs_perform_io_node(node, &io_req);
-    if(result != VFS_RESULT_OK) {
+    if(result != VFS_RESULT_OK || io_req.read.count != io_req.read.bytes_read) {
         // @todo: print path
         LOG_FAIL("elf: failed to load elf file %d\n", result);
         heap_free(elf_header, sizeof(elf64_elf_header_t));
         return false;
     }
-
-    assert(io_req.read.count == io_req.read.bytes_read);
 
     if(!elf_file_supported(elf_header)) {
         LOG_FAIL("elf: unsupported elf file\n");
