@@ -85,7 +85,7 @@ static bool sched_wait_any(wait_obj_t** objects, size_t count) {
     return false;
 }
 
-static void sort_wait_objects(void** objects, size_t n) {
+static size_t sort_wait_objects(void** objects, size_t n) {
     for(size_t i = 1; i < n; ++i) {
         void* x = objects[i];
         uintptr_t key = (uintptr_t) x;
@@ -98,13 +98,23 @@ static void sort_wait_objects(void** objects, size_t n) {
 
         objects[j] = x;
     }
+
+    size_t unique = 0;
+    for(size_t i = 0; i < n; i++) {
+        if(unique > 0 && objects[unique - 1] == objects[i]) {
+            continue;
+        }
+        objects[unique++] = objects[i];
+    }
+    return unique;
 }
 
 static bool sched_wait_all(wait_obj_t** objects, size_t count) {
     thread_t* thread = sched_arch_thread_current();
 
-    /// We do this to ensure lock ordering
-    sort_wait_objects((void**) objects, count);
+    /// We do this to ensure lock ordering and so that each object is locked exactly once
+    count = sort_wait_objects((void**) objects, count);
+    ATOMIC_STORE(&thread->sched.wait_entry->waiting_on, count, ATOMIC_RELAXED);
 
     ipl_t ipl = ipl_raise(IPL_DISPATCH);
 
