@@ -21,6 +21,7 @@ static bool ldr_read(vfs_node_t* node, size_t offset, void* buffer, size_t size,
     io_req.read.count = size;
     io_req.read.offset = offset;
     io_req.read.bytes_read = 0;
+    io_req.no_block = false;
 
     vfs_result_t result = vfs_perform_io_node(node, &io_req);
     if(result != VFS_RESULT_OK) {
