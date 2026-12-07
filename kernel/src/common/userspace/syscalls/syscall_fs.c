@@ -848,12 +848,7 @@ static syscall_ret_t syscall_fs_getdents(syscall_args_t* argument_data, uint32_t
         return SYSCALL_RET_VALUE(0);
     }
 
-    char* buffer = heap_alloc(count);
-    if(buffer == nullptr) {
-        fd_store_file_put(file);
-        return SYSCALL_RET_ERROR(SYSCALL_ERROR_NOMEM);
-    }
-    memory_set(buffer, 0, count);
+    uapi_dirent_t dent = {};
 
     size_t offset = file->offset;
     size_t used = 0;
@@ -863,7 +858,6 @@ static syscall_ret_t syscall_fs_getdents(syscall_args_t* argument_data, uint32_t
         vfs_dentry_t* child = nullptr;
         vfs_result_t result = fd_store_file_read_dir(file, &offset, &child);
         if(result != VFS_RESULT_OK) {
-            heap_free(buffer, count);
             fd_store_file_put(file);
             return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
         }
@@ -887,14 +881,12 @@ static syscall_ret_t syscall_fs_getdents(syscall_args_t* argument_data, uint32_t
             vfs_dentry_put(child);
 
             if(used == 0) {
-                heap_free(buffer, count);
                 fd_store_file_put(file);
                 return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
             }
             break;
         }
 
-        uapi_dirent_t* dent = (uapi_dirent_t*) (buffer + used);
         if(child->node != nullptr) {
             vfs_node_attr_t attr = { 0 };
 
@@ -902,24 +894,28 @@ static syscall_ret_t syscall_fs_getdents(syscall_args_t* argument_data, uint32_t
             vfs_result_t res = child->node->ops->get_attributes(child->node, &attr);
             lock_release(&child->node->lock);
 
-            dent->d_ino = res == VFS_RESULT_OK ? attr.inode : 0;
+            dent.d_ino = res == VFS_RESULT_OK ? attr.inode : 0;
 
             switch(child->node->type) {
-                case VFS_NODE_TYPE_DIR:         dent->d_type = UAPI_DIRENT_DIR; break;
-                case VFS_NODE_TYPE_FILE:        dent->d_type = UAPI_DIRENT_REG; break;
-                case VFS_NODE_TYPE_LINK:        dent->d_type = UAPI_DIRENT_LNK; break;
-                case VFS_NODE_TYPE_FIFO:        dent->d_type = UAPI_DIRENT_FIFO; break;
-                case VFS_NODE_TYPE_CHAR_DEVICE: dent->d_type = UAPI_DIRENT_CHR; break;
-                default:                        dent->d_type = UAPI_DIRENT_UNKNOWN; break;
+                case VFS_NODE_TYPE_DIR:         dent.d_type = UAPI_DIRENT_DIR; break;
+                case VFS_NODE_TYPE_FILE:        dent.d_type = UAPI_DIRENT_REG; break;
+                case VFS_NODE_TYPE_LINK:        dent.d_type = UAPI_DIRENT_LNK; break;
+                case VFS_NODE_TYPE_FIFO:        dent.d_type = UAPI_DIRENT_FIFO; break;
+                case VFS_NODE_TYPE_CHAR_DEVICE: dent.d_type = UAPI_DIRENT_CHR; break;
+                default:                        dent.d_type = UAPI_DIRENT_UNKNOWN; break;
             }
         } else {
-            dent->d_ino = 0;
-            dent->d_type = UAPI_DIRENT_UNKNOWN;
+            dent.d_ino = 0;
+            dent.d_type = UAPI_DIRENT_UNKNOWN;
         }
-        dent->d_off = (int64_t) offset;
-        dent->d_reclen = reclen;
-        memory_copy(dent->d_name, child->name, name_len);
-        dent->d_name[name_len] = '\0';
+
+        dent.d_off = (int64_t) offset;
+        dent.d_reclen = reclen;
+        // @todo: we should copy the name straight from child->name into userspace, instead of first copying it into the dirent
+        memory_copy(dent.d_name, child->name, name_len);
+        dent.d_name[name_len] = '\0';
+
+        vma_copy_to(process->address_space, (uintptr_t) buffer_ptr + used, &dent, sizeof(uapi_dirent_t));
 
         vfs_dentry_put(child);
         used += reclen;
@@ -929,12 +925,8 @@ static syscall_ret_t syscall_fs_getdents(syscall_args_t* argument_data, uint32_t
     fd_store_file_put(file);
 
     if(used == 0) {
-        heap_free(buffer, count);
         return SYSCALL_RET_VALUE(0);
     }
-
-    vma_copy_to(process->address_space, (uintptr_t) buffer_ptr, buffer, used);
-    heap_free(buffer, count);
 
     LOG_UTRC("fd=%d, buffer=0x%lx, max_size=%ld, offset=%ld | result=%ld\n", fd, (uintptr_t) buffer_ptr, count, offset, used);
     return SYSCALL_RET_VALUE(used);
