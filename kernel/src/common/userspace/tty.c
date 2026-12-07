@@ -482,9 +482,12 @@ void tty_signal_foreground(tty_t* tty, int signal_number) {
 }
 
 static vfs_result_t tty_vfs_read(tty_t* tty, io_request_t* request) {
-    // @todo: user buffers
-    uint8_t* read_buffer = request->read.buffer.buffer;
+    io_buffer_t* buffer = &request->read.buffer;
     size_t count = request->read.count;
+
+    /// The ring can never hold more than TTY_RB_SIZE bytes, so a single transfer drains everything available
+    if(count > TTY_RB_SIZE)
+        count = TTY_RB_SIZE;
 
     ipl_t ipl = spinlock_acquire(&tty->lock);
 
@@ -514,6 +517,8 @@ static vfs_result_t tty_vfs_read(tty_t* tty, io_request_t* request) {
     }
 
     // consume committed bytes until the line ends
+    uint8_t staging[TTY_RB_SIZE];
+    size_t read = 0;
     bool line_done = false;
     for(size_t i = 0; i < count; i++) {
         uint8_t c;
@@ -521,8 +526,8 @@ static vfs_result_t tty_vfs_read(tty_t* tty, io_request_t* request) {
             line_done = true;
             break;
         }
-        read_buffer[i] = c;
-        request->read.bytes_read = i + 1;
+        staging[i] = c;
+        read = i + 1;
         if(c == '\n') {
             line_done = true;
             break;
@@ -534,6 +539,12 @@ static vfs_result_t tty_vfs_read(tty_t* tty, io_request_t* request) {
     }
 
     spinlock_release(&tty->lock, ipl);
+
+    /// The bytes were already consumed from the ring, so a short copy can only drop them
+    size_t copied = io_buffer_write(buffer, 0, staging, read);
+    request->read.bytes_read = copied;
+    if(copied != read)
+        return copied == 0 ? VFS_RESULT_ERR_FAULT : VFS_RESULT_OK;
     return VFS_RESULT_OK;
 }
 
@@ -587,7 +598,7 @@ static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
         ipl_t ipl = spinlock_acquire(&tty->lock);
         winsize = tty->winsize;
         spinlock_release(&tty->lock, ipl);
-        size_t sz = vma_copy_to(request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, &winsize, sizeof(winsize));
+        size_t sz = io_buffer_write(&request->ioctl.buffer, 0, &winsize, sizeof(winsize));
         if(sz != sizeof(winsize)) {
             return VFS_RESULT_ERR_FAULT;
         }
@@ -595,7 +606,7 @@ static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
         return VFS_RESULT_OK;
     } else if(request->ioctl.request == UAPI_IOCTLS_TIOCSWINSZ) {
         uapi_ioctls_winsize_t winsize;
-        size_t sz = vma_copy_from(&winsize, request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, sizeof(winsize));
+        size_t sz = io_buffer_read(&request->ioctl.buffer, 0, &winsize, sizeof(winsize));
         if(sz != sizeof(winsize)) {
             return VFS_RESULT_ERR_FAULT;
         }
@@ -616,7 +627,7 @@ static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
         ipl_t ipl = spinlock_acquire(&tty->lock);
         uapi_termios_t termios = tty_to_termios(tty->current_mode);
         spinlock_release(&tty->lock, ipl);
-        size_t sz = vma_copy_to(request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, &termios, sizeof(termios));
+        size_t sz = io_buffer_write(&request->ioctl.buffer, 0, &termios, sizeof(termios));
         if(sz != sizeof(termios)) {
             return VFS_RESULT_ERR_FAULT;
         }
@@ -624,7 +635,7 @@ static vfs_result_t tty_ioctl(tty_t* tty, io_request_t* request) {
         return VFS_RESULT_OK;
     } else if(request->ioctl.request == UAPI_IOCTLS_TCSETS || request->ioctl.request == UAPI_IOCTLS_TCSETSW || request->ioctl.request == UAPI_IOCTLS_TCSETSF) {
         uapi_termios_t termios;
-        size_t sz = vma_copy_from(&termios, request->ioctl.buffer.address_space, (uintptr_t) request->ioctl.buffer.buffer, sizeof(termios));
+        size_t sz = io_buffer_read(&request->ioctl.buffer, 0, &termios, sizeof(termios));
         if(sz != sizeof(termios)) {
             return VFS_RESULT_ERR_FAULT;
         }
@@ -656,10 +667,27 @@ vfs_result_t tty_perform_io(void* ctx, io_request_t* request) {
     } else if(request->type == IO_REQUEST_IOCTL) {
         return tty_ioctl(tty, request);
     } else if(request->type == IO_REQUEST_WRITE) {
-        // @todo: user buffers
-        tty_write_bulk(tty, (const uint8_t*) request->write.buffer.buffer, request->write.count);
-        request->write.bytes_written = request->write.count;
+        size_t count = request->write.count;
+        uint8_t staging[TTY_RB_SIZE];
+        size_t done = 0;
+        while(done < count) {
+            size_t chunk = count - done;
+            if(chunk > sizeof(staging))
+                chunk = sizeof(staging);
+
+            size_t copied = io_buffer_read(&request->write.buffer, done, staging, chunk);
+            if(copied == 0)
+                break;
+
+            tty_write_bulk(tty, staging, copied);
+            done += copied;
+        }
+
+        request->write.bytes_written = done;
         tty_flush(tty);
+
+        if(done == 0 && count != 0)
+            return VFS_RESULT_ERR_FAULT;
         return VFS_RESULT_OK;
     }
 

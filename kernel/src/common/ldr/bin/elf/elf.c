@@ -264,7 +264,7 @@ bool elf_load_file(vma_address_space_t* address_space, vfs_node_t* node, elf_loa
 
     io_request_t io_req;
     io_req.type = IO_REQUEST_READ;
-    io_req.read.buffer = IO_BUFFER_CREATE_KERNEL(elf_header, sizeof(elf_header));
+    io_req.read.buffer = IO_BUFFER_CREATE_KERNEL(elf_header, sizeof(elf64_elf_header_t));
     io_req.read.count = sizeof(elf64_elf_header_t);
     io_req.read.offset = 0;
     io_req.read.bytes_read = 0;

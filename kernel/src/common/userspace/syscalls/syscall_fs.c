@@ -178,11 +178,9 @@ static syscall_ret_t syscall_fs_read(syscall_args_t* argument_data, uint32_t fd,
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
     }
 
-    char* buffer = heap_alloc(count);
-
     io_request_t io_req;
     io_req.type = IO_REQUEST_READ;
-    io_req.read.buffer = IO_BUFFER_CREATE_KERNEL(buffer, count);
+    io_req.read.buffer = IO_BUFFER_CREATE_USER(process->address_space, buffer_ptr, count);
     io_req.read.count = count;
     io_req.read.offset = file->offset;
     io_req.read.bytes_read = 0;
@@ -197,8 +195,6 @@ static syscall_ret_t syscall_fs_read(syscall_args_t* argument_data, uint32_t fd,
     file->offset += io_req.read.bytes_read;
     fd_store_file_put(file);
 
-    vma_copy_to(process->address_space, (uintptr_t) buffer_ptr, buffer, io_req.read.bytes_read);
-    heap_free(buffer, count);
     LOG_UTRC("fd=%d, buffer=0x%lx, count=%ld, offset=%ld | result=%ld\n", fd, (uintptr_t) buffer_ptr, count, io_req.read.offset, io_req.read.bytes_read);
 
     return SYSCALL_RET_VALUE(io_req.read.bytes_read);
@@ -223,15 +219,11 @@ static syscall_ret_t syscall_fs_write(syscall_args_t* argument_data, uint32_t fd
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_BADF);
     }
 
-    char* buffer = heap_alloc(count);
-    vma_copy_from(buffer, process->address_space, (uintptr_t) buffer_ptr, count);
-
     /// With O_APPEND every write goes to the current end of the file
     if(file->flags.append) {
         vfs_node_attr_t attr = { 0 };
         vfs_result_t attr_result = fd_store_file_get_attributes(file, &attr);
         if(syscall_from_vfs_result(attr_result).is_error) {
-            heap_free(buffer, count);
             fd_store_file_put(file);
             return syscall_from_vfs_result(attr_result);
         }
@@ -240,7 +232,7 @@ static syscall_ret_t syscall_fs_write(syscall_args_t* argument_data, uint32_t fd
 
     io_request_t io_req;
     io_req.type = IO_REQUEST_WRITE;
-    io_req.write.buffer = IO_BUFFER_CREATE_KERNEL(buffer, count);
+    io_req.write.buffer = IO_BUFFER_CREATE_USER(process->address_space, buffer_ptr, count);
     io_req.write.count = count;
     io_req.write.offset = file->offset;
     io_req.write.bytes_written = 0;
@@ -248,7 +240,6 @@ static syscall_ret_t syscall_fs_write(syscall_args_t* argument_data, uint32_t fd
 
     vfs_result_t result = fd_store_file_perform_io(file, &io_req);
     if(syscall_from_vfs_result(result).is_error) {
-        heap_free(buffer, count);
         fd_store_file_put(file);
         return syscall_from_vfs_result(result);
     }
@@ -256,7 +247,6 @@ static syscall_ret_t syscall_fs_write(syscall_args_t* argument_data, uint32_t fd
     file->offset += io_req.write.bytes_written;
     fd_store_file_put(file);
 
-    heap_free(buffer, count);
     LOG_UTRC("fd=%d, buffer=0x%lx, count=%ld, offset=%ld | result=%ld\n", fd, (uintptr_t) buffer_ptr, count, io_req.write.offset, io_req.write.bytes_written);
 
     return SYSCALL_RET_VALUE(io_req.write.bytes_written);
@@ -1012,15 +1002,9 @@ static syscall_ret_t syscall_fs_readlinkat(syscall_args_t* argument_data, uint32
         return SYSCALL_RET_VALUE(0);
     }
 
-    char* buffer = heap_alloc(link_size);
-    if(buffer == nullptr) {
-        vfs_node_put(node);
-        return SYSCALL_RET_ERROR(SYSCALL_ERROR_NOMEM);
-    }
-
     io_request_t io_req;
     io_req.type = IO_REQUEST_READ;
-    io_req.read.buffer = IO_BUFFER_CREATE_KERNEL(buffer, link_size);
+    io_req.read.buffer = IO_BUFFER_CREATE_USER(process->address_space, buffer_ptr, link_size);
     io_req.read.count = link_size;
     io_req.read.offset = 0;
     io_req.read.bytes_read = 0;
@@ -1030,12 +1014,8 @@ static syscall_ret_t syscall_fs_readlinkat(syscall_args_t* argument_data, uint32
     vfs_node_put(node);
 
     if(result != VFS_RESULT_OK) {
-        heap_free(buffer, link_size);
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_FAULT);
     }
-
-    vma_copy_to(process->address_space, (uintptr_t) buffer_ptr, buffer, io_req.read.bytes_read);
-    heap_free(buffer, link_size);
 
     LOG_UTRC("fd=%d, buffer=0x%lx, max_size=%ld | result=%ld\n", fd, (uintptr_t) buffer_ptr, count, io_req.read.bytes_read);
     return SYSCALL_RET_VALUE(io_req.read.bytes_read);

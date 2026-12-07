@@ -61,30 +61,38 @@ void vfs_inode_put(vfs_inode_t* inode) {
     }
 }
 
-static bool inode_read_page(vfs_inode_t* inode, uint64_t index, void* buffer, size_t offset, size_t count) {
+/// @brief Copies `count` bytes of a cached page into an io_buffer
+/// @return VFS_RESULT_OK on success, VFS_RESULT_ERR_NO_SPACE if the page could not be populated, or VFS_RESULT_ERR_FAULT if the destination is a userspace buffer that faulted
+static vfs_result_t inode_read_page(vfs_inode_t* inode, uint64_t index, size_t page_offset, io_buffer_t* buffer, size_t buffer_offset, size_t count, size_t* out_copied) {
     page_cache_page_t* page = page_cache_get(inode->cache, index);
     if(page == nullptr)
-        return false;
+        return VFS_RESULT_ERR_NO_SPACE;
 
-    memory_copy(buffer, (uint8_t*) PTM_TO_HHDM(page->physical) + offset, count);
+    size_t copied = io_buffer_write(buffer, buffer_offset, (uint8_t*) PTM_TO_HHDM(page->physical) + page_offset, count);
     page_cache_put(page);
-    return true;
+
+    *out_copied = copied;
+    if(copied == 0)
+        return VFS_RESULT_ERR_FAULT;
+
+    return VFS_RESULT_OK;
 }
 
-bool vfs_inode_read(vfs_inode_t* inode, size_t offset, io_buffer_t* buffer, size_t count, size_t* out_read) {
+vfs_result_t vfs_inode_read(vfs_inode_t* inode, size_t offset, io_buffer_t* buffer, size_t count, size_t* out_read) {
     if(out_read != nullptr)
         *out_read = 0;
 
     if(inode == nullptr || buffer == nullptr)
-        return false;
+        return VFS_RESULT_ERR_FAULT;
 
     if(offset >= inode->size || count == 0)
-        return true;
+        return VFS_RESULT_OK;
 
     if(count > inode->size - offset)
         count = inode->size - offset;
 
     size_t done = 0;
+    vfs_result_t result = VFS_RESULT_OK;
     while(done < count) {
         size_t absolute = offset + done;
         uint64_t index = absolute / PAGE_SIZE_DEFAULT;
@@ -94,16 +102,22 @@ bool vfs_inode_read(vfs_inode_t* inode, size_t offset, io_buffer_t* buffer, size
         if(chunk > count - done)
             chunk = count - done;
 
-        // @todo: user buffers
-        if(!inode_read_page(inode, index, (uint8_t*) buffer->buffer + done, page_offset, chunk))
-            return false;
+        size_t copied = 0;
+        result = inode_read_page(inode, index, page_offset, buffer, done, chunk, &copied);
+        done += copied;
 
-        done += chunk;
+        /// A short copy means the userspace destination faulted
+        if(result != VFS_RESULT_OK || copied < chunk)
+            break;
     }
 
     if(out_read != nullptr)
         *out_read = done;
-    return true;
+
+    /// Nothing was delivered
+    if(done == 0)
+        return result;
+    return VFS_RESULT_OK;
 }
 
 bool vfs_inode_resize(vfs_inode_t* inode, size_t new_size) {
@@ -135,25 +149,29 @@ bool vfs_inode_resize(vfs_inode_t* inode, size_t new_size) {
     return true;
 }
 
-bool vfs_inode_write(vfs_inode_t* inode, size_t offset, const io_buffer_t* buffer, size_t count, size_t* out_written) {
+vfs_result_t vfs_inode_write(vfs_inode_t* inode, size_t offset, const io_buffer_t* buffer, size_t count, size_t* out_written) {
     if(out_written != nullptr)
         *out_written = 0;
 
-    if(inode == nullptr || buffer == nullptr || inode->ops->write_page == nullptr)
-        return false;
+    if(inode == nullptr || buffer == nullptr)
+        return VFS_RESULT_ERR_READ_ONLY;
+
+    if(inode->ops->write_page == nullptr)
+        return VFS_RESULT_ERR_READ_ONLY;
 
     if(count == 0)
-        return true;
+        return VFS_RESULT_OK;
 
     if(offset > SIZE_MAX - count)
-        return false;
+        return VFS_RESULT_ERR_NO_SPACE;
 
     /// A write past the end of the file extends it to cover the written range.
     size_t end = offset + count;
     if(end > inode->size && !vfs_inode_resize(inode, end))
-        return false;
+        return VFS_RESULT_ERR_NO_SPACE;
 
     size_t done = 0;
+    vfs_result_t result = VFS_RESULT_OK;
     while(done < count) {
         size_t absolute = offset + done;
         uint64_t index = absolute / PAGE_SIZE_DEFAULT;
@@ -163,16 +181,34 @@ bool vfs_inode_write(vfs_inode_t* inode, size_t offset, const io_buffer_t* buffe
         if(chunk > count - done)
             chunk = count - done;
 
-        /// Writes go through the cache and mark the page dirty, the filesystem only sees them when the page is written back.
-        if(!page_cache_write(inode->cache, index, (const uint8_t*) buffer->buffer + done, page_offset, chunk))
-            return false;
+        /// Pinning the page first both populates it from the backing store and yields a directly writable kernel buffer
+        page_cache_page_t* page = page_cache_get(inode->cache, index);
+        if(page == nullptr) {
+            result = VFS_RESULT_ERR_NO_SPACE;
+            break;
+        }
 
-        done += chunk;
+        size_t copied = io_buffer_read(buffer, done, (uint8_t*) PTM_TO_HHDM(page->physical) + page_offset, chunk);
+        if(copied != 0)
+            page_cache_mark_dirty(page);
+        page_cache_put(page);
+
+        done += copied;
+
+        /// A short copy means the userspace source faulted
+        if(copied < chunk) {
+            result = copied == 0 ? VFS_RESULT_ERR_FAULT : VFS_RESULT_OK;
+            break;
+        }
     }
 
     if(out_written != nullptr)
         *out_written = done;
-    return true;
+
+    /// Any bytes already written are reported as a short write
+    if(done != 0)
+        return VFS_RESULT_OK;
+    return result;
 }
 
 vfs_page_cache_object_t* vfs_inode_cache(vfs_inode_t* inode) {

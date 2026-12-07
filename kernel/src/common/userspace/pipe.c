@@ -53,28 +53,30 @@ struct pipe {
     size_t writers_open;
 };
 
-/// @brief Copies @p count bytes into the pipe buffer, wrapping around the end of the ring
-static void pipe_buffer_write(pipe_t* pipe, const uint8_t* source, size_t count) {
+/// @brief Copies @p count bytes from an io_buffer into the pipe buffer, wrapping around the end of the ring
+static size_t pipe_buffer_write(pipe_t* pipe, const io_buffer_t* source, size_t count) {
     size_t first = MATH_MIN(count, pipe->capacity - pipe->tail);
-    memory_copy(pipe->buffer + pipe->tail, source, first);
-    if(count > first) {
-        memory_copy(pipe->buffer, source + first, count - first);
+    size_t copied = io_buffer_read(source, 0, pipe->buffer + pipe->tail, first);
+    if(copied == first && count > first) {
+        copied += io_buffer_read(source, first, pipe->buffer, count - first);
     }
 
-    pipe->tail = (pipe->tail + count) % pipe->capacity;
-    pipe->count += count;
+    pipe->tail = (pipe->tail + copied) % pipe->capacity;
+    pipe->count += copied;
+    return copied;
 }
 
-/// @brief Copies @p count bytes out of the pipe buffer, wrapping around the end of the ring
-static void pipe_buffer_read(pipe_t* pipe, uint8_t* destination, size_t count) {
+/// @brief Copies @p count bytes out of the pipe buffer into an io_buffer, wrapping around the end of the ring
+static size_t pipe_buffer_read(pipe_t* pipe, io_buffer_t* destination, size_t count) {
     size_t first = MATH_MIN(count, pipe->capacity - pipe->head);
-    memory_copy(destination, pipe->buffer + pipe->head, first);
-    if(count > first) {
-        memory_copy(destination + first, pipe->buffer, count - first);
+    size_t copied = io_buffer_write(destination, 0, pipe->buffer + pipe->head, first);
+    if(copied == first && count > first) {
+        copied += io_buffer_write(destination, first, pipe->buffer, count - first);
     }
 
-    pipe->head = (pipe->head + count) % pipe->capacity;
-    pipe->count -= count;
+    pipe->head = (pipe->head + copied) % pipe->capacity;
+    pipe->count -= copied;
+    return copied;
 }
 
 /// @brief Raises SIGPIPE on the calling process for a write to a pipe with no readers
@@ -86,7 +88,7 @@ static void pipe_raise_sigpipe(void) {
 
 /// @brief Reads up to the requested number of bytes out of the pipe
 static vfs_result_t pipe_read(pipe_t* pipe, io_request_t* request) {
-    uint8_t* buffer = request->read.buffer.buffer;
+    io_buffer_t* buffer = &request->read.buffer;
     size_t count = request->read.count;
     bool interrupted = false;
 
@@ -125,7 +127,7 @@ static vfs_result_t pipe_read(pipe_t* pipe, io_request_t* request) {
     }
 
     size_t to_read = MATH_MIN(count, pipe->count);
-    pipe_buffer_read(pipe, buffer, to_read);
+    size_t read = pipe_buffer_read(pipe, buffer, to_read);
     bool more = pipe->count > 0;
 
     /// Readers freed space, and may have left data for another reader
@@ -144,13 +146,17 @@ static vfs_result_t pipe_read(pipe_t* pipe, io_request_t* request) {
         wait_obj_signal(&pipe->read_wait, 1);
     }
 
-    request->read.bytes_read = to_read;
+    request->read.bytes_read = read;
+
+    /// The bytes are still buffered, the destination just could not be written
+    if(read == 0 && to_read != 0)
+        return VFS_RESULT_ERR_FAULT;
     return VFS_RESULT_OK;
 }
 
 /// @brief Writes up to the requested number of bytes into the pipe
 static vfs_result_t pipe_write(pipe_t* pipe, io_request_t* request) {
-    const uint8_t* buffer = request->write.buffer.buffer;
+    const io_buffer_t* buffer = &request->write.buffer;
     size_t count = request->write.count;
     bool interrupted = false;
 
@@ -195,7 +201,7 @@ static vfs_result_t pipe_write(pipe_t* pipe, io_request_t* request) {
 
     /// A write larger than PIPE_BUF may be satisfied by a partial transfer
     size_t to_write = atomic ? count : MATH_MIN(count, pipe->capacity - pipe->count);
-    pipe_buffer_write(pipe, buffer, to_write);
+    size_t written = pipe_buffer_write(pipe, buffer, to_write);
     bool space_left = pipe->count < pipe->capacity;
 
     /// Writers made data available, and may have left room for another writer
@@ -214,7 +220,11 @@ static vfs_result_t pipe_write(pipe_t* pipe, io_request_t* request) {
         wait_obj_signal(&pipe->write_wait, 1);
     }
 
-    request->write.bytes_written = to_write;
+    request->write.bytes_written = written;
+
+    /// The room is still free, the source just could not be read
+    if(written == 0 && to_write != 0)
+        return VFS_RESULT_ERR_FAULT;
     return VFS_RESULT_OK;
 }
 

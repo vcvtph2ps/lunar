@@ -232,19 +232,17 @@ static vfs_result_t node_perform_io_locked(vfs_node_t* node, io_request_t* reque
     if(node->inode != nullptr) {
         if(request->type == IO_REQUEST_READ) {
             size_t read = 0;
-            if(!vfs_inode_read(node->inode, request->read.offset, &request->read.buffer, request->read.count, &read))
-                return VFS_RESULT_ERR_NO_SPACE;
+            vfs_result_t res = vfs_inode_read(node->inode, request->read.offset, &request->read.buffer, request->read.count, &read);
             request->read.bytes_read = read;
-            return VFS_RESULT_OK;
+            return res;
         } else if(request->type == IO_REQUEST_WRITE) {
             if(node->inode->ops->write_page == nullptr)
                 return VFS_RESULT_ERR_READ_ONLY;
 
             size_t written = 0;
-            if(!vfs_inode_write(node->inode, request->write.offset, &request->write.buffer, request->write.count, &written))
-                return VFS_RESULT_ERR_NO_SPACE;
+            vfs_result_t res = vfs_inode_write(node->inode, request->write.offset, &request->write.buffer, request->write.count, &written);
             request->write.bytes_written = written;
-            return VFS_RESULT_OK;
+            return res;
         } else {
             // @note: Inodes can only process read/write
             return VFS_RESULT_ERR_UNSUPPORTED;

@@ -1,5 +1,6 @@
 #pragma once
 #include <common/fs/io.h>
+#include <common/fs/vfs.h>
 #include <lib/helpers.h>
 #include <lib/types.h>
 #include <memory/page_cache.h>
@@ -79,24 +80,25 @@ vfs_inode_t* vfs_inode_get(vfs_inode_t* inode);
 void vfs_inode_put(vfs_inode_t* inode);
 
 /**
- * @brief Reads up to `count` bytes at `offset`, populating pages on demand
+ * @brief Reads up to `count` bytes at `offset` into a kernel or userspace buffer, populating pages on demand
  * @param offset The byte offset to start reading at
  * @param buffer A buffer to read into
  * @param count The number of bytes to read
  * @param out_read Receives the number of bytes read
- * @return true on success, false if a page could not be populated
+ * @return VFS_RESULT_OK on success, including a short read when part of a userspace buffer could not be faulted in, VFS_RESULT_ERR_FAULT if no bytes could be delivered, or VFS_RESULT_ERR_NO_SPACE if a page could not be populated
  */
-bool vfs_inode_read(vfs_inode_t* inode, size_t offset, io_buffer_t* buffer, size_t count, size_t* out_read);
+vfs_result_t vfs_inode_read(vfs_inode_t* inode, size_t offset, io_buffer_t* buffer, size_t count, size_t* out_read);
 
 /**
- * @brief Writes up to `count` bytes at `offset` through the cache
+ * @brief Writes up to `count` bytes at `offset` from a kernel or userspace buffer through the cache
  * @param offset The byte offset to start writing at
  * @param buffer The buffer to write from
  * @param count The number of bytes to write
  * @param out_written Receives the number of bytes written
- * @return true on success, false if the inode is read only or a page failed
+ * @return VFS_RESULT_OK on success, including a short write when part of a userspace buffer could not be faulted in, VFS_RESULT_ERR_FAULT if no bytes could be written, VFS_RESULT_ERR_READ_ONLY if the inode is read only, or VFS_RESULT_ERR_NO_SPACE if
+ * a page failed
  */
-bool vfs_inode_write(vfs_inode_t* inode, size_t offset, const io_buffer_t* buffer, size_t count, size_t* out_written);
+vfs_result_t vfs_inode_write(vfs_inode_t* inode, size_t offset, const io_buffer_t* buffer, size_t count, size_t* out_written);
 
 /**
  * @brief Returns the page cache object backing the inode
