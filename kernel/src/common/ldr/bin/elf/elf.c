@@ -115,7 +115,7 @@ static bool internal_elf_handle_pt_load(vma_address_space_t* address_space, vfs_
 
     uintptr_t start_vaddr = ALIGN_DOWN(allocation->image_offset + phdr->vaddr, PAGE_SIZE_DEFAULT);
     uintptr_t end_vaddr = ALIGN_UP(allocation->image_offset + phdr->vaddr + phdr->mem_size, PAGE_SIZE_DEFAULT);
-    if(!vmu_rewrite_prot(address_space, (void*) start_vaddr, end_vaddr - start_vaddr, flags)) {
+    if(vmu_rewrite_prot(address_space, (void*) start_vaddr, end_vaddr - start_vaddr, flags) != VMA_OK) {
         return false;
     }
 
