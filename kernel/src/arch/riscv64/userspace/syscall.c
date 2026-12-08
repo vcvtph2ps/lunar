@@ -16,8 +16,8 @@
 
 syscall_ret_t riscv64_dispatch_syscall(arch_interrupt_regs_t* regs);
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wmissing-prototypes"
+DIAG_PUSH
+DIAG_IGNORE("-Wmissing-prototypes")
 
 void arch_syscall_init() {
     /// @note Nothing to do... riscv <3
@@ -52,4 +52,4 @@ syscall_ret_t riscv64_dispatch_syscall(arch_interrupt_regs_t* regs) {
     return ret;
 }
 
-#pragma clang diagnostic pop
+DIAG_POP

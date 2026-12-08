@@ -34,8 +34,8 @@ static int exception_vector_to_signal(uint64_t vector) {
     }
 }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wmissing-prototypes"
+DIAG_PUSH
+DIAG_IGNORE("-Wmissing-prototypes")
 
 void x86_64_dispatch_exception(arch_interrupt_frame_t* frame) {
     /// A kernel mode exception is always fatal
@@ -63,4 +63,4 @@ void x86_64_dispatch_exception(arch_interrupt_frame_t* frame) {
     (void) signal_userspace_prepare_return(frame);
 }
 
-#pragma clang diagnostic pop
+DIAG_POP

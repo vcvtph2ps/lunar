@@ -34,8 +34,8 @@ static void set_idtr_entry(int vector, uintptr_t isr_addr, uint8_t type_attr, in
     g_idt[vector] = (idt_entry_t) { .base_low = isr_addr & 0xFFFF, .base_mid = (isr_addr >> 16) & 0xFFFF, .selector = 0x08, .ist = ist, .type_attr = type_attr, .base_high = (isr_addr >> 32) & 0xFFFFFFFF };
 }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wmissing-prototypes"
+DIAG_PUSH
+DIAG_IGNORE("-Wmissing-prototypes")
 
 __attribute__((no_sanitize("undefined"))) // @todo: ubsan reports unaligned access for the x86_isr_stub_table
 void idt_init(uint32_t core_id) {
@@ -85,4 +85,4 @@ void x86_64_idt_handler(arch_interrupt_idt_frame_t* frame) {
     }
 }
 
-#pragma clang diagnostic pop
+DIAG_POP

@@ -14,8 +14,8 @@ void riscv64_dispatch_interrupt(arch_interrupt_frame_t* frame);
 void riscv64_dispatch_syscall(arch_interrupt_regs_t* regs);
 void riscv64_dispatch_exception(arch_interrupt_frame_t* frame, uint64_t cause, bool is_user);
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wmissing-prototypes"
+DIAG_PUSH
+DIAG_IGNORE("-Wmissing-prototypes")
 
 /// @brief Entry point for all traps and interrupts from the low level stub
 void riscv64_trap_dispatch(arch_interrupt_frame_t* frame) {
@@ -36,4 +36,4 @@ void riscv64_trap_dispatch(arch_interrupt_frame_t* frame) {
     riscv64_dispatch_exception(frame, cause, is_user);
 }
 
-#pragma clang diagnostic pop
+DIAG_POP

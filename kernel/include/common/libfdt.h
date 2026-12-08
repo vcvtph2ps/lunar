@@ -2,6 +2,7 @@
 // NOLINTBEGIN
 #define LIBFDT_ENV_H
 
+#include <lib/helpers.h>
 #include <lib/string.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -38,8 +39,8 @@ void memmove(void* dest, const void* src, size_t count);
 [[nodiscard]] size_t strnlen(const char* str, size_t maxlen);
 [[nodiscard]] char* strrchr(const char* str, int c);
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdocumentation"
+DIAG_PUSH
+DIAG_IGNORE_CLANG_ONLY("-Wdocumentation")
 #include <libfdt.h>
-#pragma clang diagnostic pop
+DIAG_POP
 // NOLINTEND

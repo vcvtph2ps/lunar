@@ -26,8 +26,8 @@ extern char __global_pointer[] __asm__("__global_pointer$"); // NOLINT
 #endif
 };
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wmissing-prototypes"
+DIAG_PUSH
+DIAG_IGNORE("-Wmissing-prototypes")
 
 [[noreturn]] void init_kernel_entry_ap(uint64_t core_id) {
     cpu_local_init(core_id);
@@ -184,4 +184,4 @@ const char* memmap_type_to_string(uint64_t type) {
     arch_init_bsp();
 }
 
-#pragma clang diagnostic pop
+DIAG_POP

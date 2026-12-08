@@ -90,8 +90,8 @@ void interrupt_set_usermode_stack(uint64_t stack_pointer) {
     idt_set_usermode_stack(stack_pointer);
 }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wmissing-prototypes"
+DIAG_PUSH
+DIAG_IGNORE("-Wmissing-prototypes")
 
 void x86_64_dispatch_interrupt(arch_interrupt_frame_t* frame) {
     if((uint32_t) ipl_arch_vector_ipl(frame->vector) <= (uint32_t) ipl_read()) {
@@ -160,4 +160,4 @@ void ipl_arch_dispatch(uint16_t vector) {
     }
 }
 
-#pragma clang diagnostic pop
+DIAG_POP

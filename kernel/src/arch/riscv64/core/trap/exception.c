@@ -65,8 +65,8 @@ static void handle_page_fault(arch_interrupt_frame_t* frame, uint64_t cause) {
     (void) signal_userspace_prepare_return(frame);
 }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wmissing-prototypes"
+DIAG_PUSH
+DIAG_IGNORE("-Wmissing-prototypes")
 
 /// @brief Dispatch a trap that is not an interrupt, syscall or page fault handling detail
 void riscv64_dispatch_exception(arch_interrupt_frame_t* frame, uint64_t cause, bool is_user) {
@@ -91,4 +91,4 @@ void riscv64_dispatch_exception(arch_interrupt_frame_t* frame, uint64_t cause, b
     raise_user_signal(frame, signal_number);
 }
 
-#pragma clang diagnostic pop
+DIAG_POP

@@ -606,14 +606,14 @@ static wait_obj_t g_uacpi_work_signal = WAIT_OBJ_INIT_SYNCHRONIZATION();
     }
 }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wmissing-prototypes"
+DIAG_PUSH
+DIAG_IGNORE("-Wmissing-prototypes")
 void uacpi_create_kernel_thread() {
     thread_t* thread = sched_arch_create_kernel_thread((virt_addr_t) uacpi_work_thread);
     ATOMIC_STORE(&thread->sched.migratable, false, ATOMIC_SEQ_CST);
     sched_thread_schedule(thread);
 }
-#pragma clang diagnostic pop
+DIAG_POP
 
 /**
  * Waits for two types of work to finish:

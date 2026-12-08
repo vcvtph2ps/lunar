@@ -7,8 +7,8 @@
 
 void x86_64_handle_syscall();
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wmissing-prototypes"
+DIAG_PUSH
+DIAG_IGNORE("-Wmissing-prototypes")
 
 void arch_syscall_init() {
     uint64_t efer = arch_msr_read(ARCH_MSR_EFER);
@@ -79,4 +79,4 @@ syscall_ret_t x86_64_dispatch_syscall(x86_64_syscall_frame_t* frame) {
 
     return ret;
 }
-#pragma clang diagnostic pop
+DIAG_POP

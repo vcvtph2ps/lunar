@@ -192,8 +192,8 @@ void sched_sleep(uint64_t msec) {
     timer_wait_free(timer);
 }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wmissing-prototypes"
+DIAG_PUSH
+DIAG_IGNORE("-Wmissing-prototypes")
 void sched_yield_internal(thread_state_t yield_state) {
     (void) arch_interrupt_disable();
     thread_t* current = sched_arch_thread_current();
@@ -247,7 +247,7 @@ void sched_yield_internal(thread_state_t yield_state) {
     sched_arch_reset_preempt_timer();
     (void) arch_interrupt_enable();
 }
-#pragma clang diagnostic pop
+DIAG_POP
 
 void sched_yield() {
     // @todo: figure out a cleaner way to do this, because this sucks

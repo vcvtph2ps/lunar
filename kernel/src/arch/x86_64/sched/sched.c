@@ -237,12 +237,12 @@ void sched_arch_context_switch(thread_t* t_current, thread_t* t_next, thread_sta
 }
 
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wmissing-prototypes"
+DIAG_PUSH
+DIAG_IGNORE("-Wmissing-prototypes")
 void sched_arch_init(uint32_t core_id) {
     if(INIT_CORE_IS_BSP(core_id)) {
         interrupt_set_hardirq_handler(LAPIC_TIMER_VECTOR, sched_timer_handler, nullptr);
         g_timer_check_dpc = dpc_create(timer_check_dpc, nullptr);
     }
 }
-#pragma clang diagnostic pop
+DIAG_POP

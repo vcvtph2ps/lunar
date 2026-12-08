@@ -182,8 +182,8 @@ static void ps2kbd_dpc_handler(void* data) {
     }
 }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wmissing-prototypes"
+DIAG_PUSH
+DIAG_IGNORE("-Wmissing-prototypes")
 void arch_ps2kbd_init(arch_i8042_port_t port) {
     if(port == ARCH_I8042_PORT_ONE) {
         arch_i8042_set_translation(true);
@@ -205,4 +205,4 @@ void arch_ps2kbd_init(arch_i8042_port_t port) {
     arch_ioapic_map_legacy_irq(irq, CPU_LOCAL_READ(lapic_id), false, true, vector);
     arch_i8042_port_enable(port);
 }
-#pragma clang diagnostic pop
+DIAG_POP

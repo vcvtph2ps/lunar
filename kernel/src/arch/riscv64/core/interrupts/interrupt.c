@@ -217,8 +217,8 @@ static void run_interrupt(uint16_t vector, arch_interrupt_frame_t* frame) {
     dispatch_handler(cause, frame);
 }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wmissing-prototypes"
+DIAG_PUSH
+DIAG_IGNORE("-Wmissing-prototypes")
 
 void riscv64_dispatch_interrupt(arch_interrupt_frame_t* frame) {
     uint64_t cause = frame->scause & ~(1ull << 63);
@@ -266,4 +266,4 @@ void ipl_arch_dispatch(uint16_t vector) {
     }
 }
 
-#pragma clang diagnostic pop
+DIAG_POP
