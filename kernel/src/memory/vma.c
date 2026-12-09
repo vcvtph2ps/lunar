@@ -31,15 +31,15 @@ static size_t vma_value_of_node(rb_node_t* node) {
     return CONTAINER_OF(node, vma_region_t, region_tree_node)->base;
 }
 
-[[clang::always_inline]] static bool address_in_bounds(virt_addr_t address, virt_addr_t start, virt_addr_t end) {
+[[gnu::always_inline]] static inline bool address_in_bounds(virt_addr_t address, virt_addr_t start, virt_addr_t end) {
     return (address >= start) && (address < end);
 }
 
-[[clang::always_inline]] static bool segment_in_bounds(virt_addr_t base, size_t length, virt_addr_t start, virt_addr_t end) {
+[[gnu::always_inline]] static inline bool segment_in_bounds(virt_addr_t base, size_t length, virt_addr_t start, virt_addr_t end) {
     return (address_in_bounds(base, start, end) && (end - base) >= length);
 }
 
-[[clang::always_inline]] static bool prot_equals(const vma_protection_t p1, const vma_protection_t p2) {
+[[gnu::always_inline]] static inline bool prot_equals(const vma_protection_t p1, const vma_protection_t p2) {
     return p1.read == p2.read && p1.write == p2.write && p1.execute == p2.execute;
 }
 
@@ -652,7 +652,7 @@ rb_tree_t vma_create_regions() {
     return ((rb_tree_t) { .value_of_node = vma_value_of_node, .root = nullptr });
 }
 
-[[clang::always_inline]] static bool address_in_segment(virt_addr_t address, virt_addr_t base, size_t length) {
+[[gnu::always_inline]] static inline bool address_in_segment(virt_addr_t address, virt_addr_t base, size_t length) {
     return (address >= base && address < (base + length));
 }
 

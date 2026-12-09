@@ -63,10 +63,7 @@ const char* memmap_type_to_string(uint64_t type) {
     LOG_KTRC("cmdline=%s\n", boot_info->command_line);
 
     LOG_INFO("Lunar %s (built %s)\n", LUNAR_BUILD_INFO_VERSION, LUNAR_BUILD_INFO_BUILD_DATE);
-
-#if defined(__riscv) && __riscv_xlen == 64
-    LOG_INFO("Platform: %s (riscv64)\n", boot_info->riscv_base_isa_string);
-#else
+#if defined(__x86__)
     arch_cpuid_vendor_t vendor = arch_cpuid_get_vendor();
     if(vendor == ARCH_CPUID_VENDOR_INTEL) {
         LOG_INFO("Platform: intel64 (EM64T)\n");
@@ -75,6 +72,8 @@ const char* memmap_type_to_string(uint64_t type) {
     } else {
         LOG_INFO("Platform: generic x86_64\n");
     }
+#elif defined(__riscv) && __riscv_xlen == 64
+    LOG_INFO("Platform: %s (riscv64)\n", boot_info->riscv_base_isa_string);
 #endif
 
     LOG_INFO("Has acpi: %s\n", g_init_boot_info->rdsp_physical ? "true" : "false");

@@ -31,6 +31,8 @@
 #include <arch/x86_64/io.h>
 #elif defined(__riscv) && __riscv_xlen == 64
 #include <arch/riscv64/io.h>
+#else
+#error "Unknown architecture"
 #endif
 
 uacpi_status uacpi_kernel_get_rsdp(uacpi_phys_addr* out_rsdp_address) {
@@ -519,7 +521,7 @@ uacpi_status uacpi_kernel_install_interrupt_handler(uacpi_u32 irq, uacpi_interru
     interrupt_set_hardirq_handler(vector, uacpi_kernel_interrupt_handler, kernel_ctx);
     *out_irq_handle = (uacpi_handle) kernel_ctx;
     return UACPI_STATUS_OK;
-#elif defined(__riscv) && __riscv_xlen == 64
+#else
     (void) irq;
     (void) handler;
     (void) ctx;

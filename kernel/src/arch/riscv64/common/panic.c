@@ -32,7 +32,7 @@ static const char* g_name_table[20] = { "Instruction address misaligned",
 
 ATOMIC uint32_t g_panicking_core = 0xffffffff;
 
-[[clang::always_inline]] static void panic_begin() {
+[[gnu::always_inline]] static void panic_begin() {
     (void) arch_interrupt_disable();
     arch_memory_fence(ARCH_MEMORY_FENCE_FULL);
 

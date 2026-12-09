@@ -234,7 +234,7 @@ char* string_find_last_instance(const char* str, int c) {
     return (char*) last;
 }
 
-int string_length(const char* str) {
+size_t string_length(const char* str) {
     int length = 0;
     while(str[length] != '\0') length++;
     return length;

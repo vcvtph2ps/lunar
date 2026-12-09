@@ -42,6 +42,8 @@ typedef struct {
 #elif defined(__riscv) && __riscv_xlen == 64
 #define ELF_MACHINE_EXPECTED ELF_MACHINE_RISCV
 #define ELF_MACHINE_EXPECTED_NAME "ELF_MACHINE_RISCV"
+#else
+#error "Unknown architecture"
 #endif
 
 typedef struct {

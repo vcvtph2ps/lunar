@@ -186,7 +186,7 @@ vfs_result_t vfs_mount(const vfs_ops_t* ops, const vfs_path_t* mount_point, void
     return VFS_RESULT_OK;
 }
 
-vfs_result_t vfs_unmount(const vfs_path_t* path) {
+[[noreturn]] vfs_result_t vfs_unmount(const vfs_path_t* path) {
     (void) path;
     ASSERT_TODO();
 }

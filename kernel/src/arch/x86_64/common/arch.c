@@ -7,7 +7,7 @@
 #include <common/log.h>
 #include <lib/helpers.h>
 
-[[gnu::always_inline]] void arch_spin_hint() {
+[[gnu::always_inline]] inline void arch_spin_hint() {
     __asm__ volatile("pause" ::: "memory");
 }
 

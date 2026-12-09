@@ -1,8 +1,13 @@
 #pragma once
 
 // NOLINTBEGIN
+#if defined(__clang__)
 #define ATOMIC [[clang::annotate("atomic_only")]]
 #define ATOMIC_PARAM [[clang::annotate("atomic_only_param")]]
+#elif defined(__GNUC__)
+#define ATOMIC
+#define ATOMIC_PARAM
+#endif
 
 #define ATOMIC_ACQUIRE __ATOMIC_ACQUIRE
 #define ATOMIC_RELEASE __ATOMIC_RELEASE
@@ -25,14 +30,14 @@
 #define DIAG_POP DO_PRAGMA(clang diagnostic pop)
 #define DIAG_IGNORE(x) DO_PRAGMA(clang diagnostic ignored x)
 
-#define DIAG_IGNORE_CLANG_ONLY DIAG_IGNORE
+#define DIAG_IGNORE_CLANG_ONLY(x) DIAG_IGNORE(x)
 #elif defined(__GNUC__)
-#define DO_PRAGMA(x) DO_PRAGMA(#x)
+#define DO_PRAGMA(x) _Pragma(#x)
 #define DIAG_PUSH DO_PRAGMA(GCC diagnostic push)
 #define DIAG_POP DO_PRAGMA(GCC diagnostic pop)
 #define DIAG_IGNORE(x) DO_PRAGMA(GCC diagnostic ignored x)
 
-#define DIAG_IGNORE_CLANG_ONLY
+#define DIAG_IGNORE_CLANG_ONLY(x)
 #endif
 
 /// @brief Count leading zeros

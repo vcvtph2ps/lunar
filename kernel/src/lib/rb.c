@@ -120,7 +120,7 @@ void rb_insert(rb_tree_t* tree, rb_node_t* node) {
     node->parent = nullptr;
 
     rb_node_t* current = tree->root;
-    rb_direction_t direction;
+    rb_direction_t direction = 0;
 
     size_t node_value = tree->value_of_node(node);
     while(current != nullptr) {

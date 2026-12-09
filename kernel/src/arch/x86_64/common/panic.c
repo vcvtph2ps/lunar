@@ -40,7 +40,7 @@ typedef struct [[gnu::packed]] x86_64_debug_stack_frame {
     uint64_t rip;
 } x86_64_debug_stack_frame_t;
 
-[[clang::always_inline]] static void panic_stacktrace(virt_addr_t rbp) {
+[[gnu::always_inline]] static void panic_stacktrace(virt_addr_t rbp) {
     x86_64_debug_stack_frame_t* stack_frame = (x86_64_debug_stack_frame_t*) rbp;
     log_print_lockless(LOG_LEVEL_FAIL, "Stack Trace:\n");
     for(int i = 0; stack_frame != nullptr && stack_frame->rip != 0 && i < 30; i++) {
@@ -58,13 +58,13 @@ typedef struct [[gnu::packed]] x86_64_debug_stack_frame {
     }
 }
 
-[[clang::always_inline]] static void panic_stacktrace_current() {
+[[gnu::always_inline]] static void panic_stacktrace_current() {
     x86_64_debug_stack_frame_t* stack_frame;
     asm volatile("movq %%rbp, %0" : "=r"(stack_frame));
     panic_stacktrace((virt_addr_t) stack_frame);
 }
 
-[[clang::always_inline]] static void panic_begin() {
+[[gnu::always_inline]] static void panic_begin() {
     __asm__ volatile("cli;mfence;lfence" ::: "memory");
     uint32_t core_id = CPU_LOCAL_READ(core_id);
 
