@@ -2,10 +2,9 @@
 #include <common/init.h>
 #include <common/log.h>
 #include <lib/string.h>
-#include <stdbool.h>
 #include <stddef.h>
 
-#define CMDLINE_MAX_NAME_LENGTH  64
+#define CMDLINE_MAX_NAME_LENGTH 64
 #define CMDLINE_MAX_VALUE_LENGTH 128
 
 typedef bool (*cmdline_handler_t)(const char* value);
@@ -64,7 +63,7 @@ static bool handle_init(const char* value) {
 
 static const cmdline_option_t g_cmdline_options[] = {
     { .name = "stop_at_stage", .handler = handle_stop_at_stage },
-    { .name = "init", .handler = handle_init },
+    { .name = "init",          .handler = handle_init          },
 };
 
 bool cmdline_get_stop_at_stage(init_stage_t* stage) {

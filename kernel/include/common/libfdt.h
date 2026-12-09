@@ -4,7 +4,6 @@
 
 #include <lib/helpers.h>
 #include <lib/string.h>
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 

@@ -1,6 +1,5 @@
 #pragma once
 #include <lib/list.h>
-#include <stdbool.h>
 #include <stddef.h>
 
 typedef struct hashmap hashmap_t;

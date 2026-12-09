@@ -1,7 +1,6 @@
 #pragma once
 
 #include <common/interrupts/interrupt.h>
-#include <stdbool.h>
 #include <stdint.h>
 
 #define ARCH_PLIC_MAX_IRQS 1024

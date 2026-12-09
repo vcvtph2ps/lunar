@@ -1,6 +1,5 @@
 #include <arch/x86_64/internal/cpuid.h>
 #include <lib/string.h>
-#include <stdbool.h>
 #include <stdint.h>
 
 [[nodiscard]] uint32_t arch_cpuid(arch_cpuid_leaf_t leaf, uint32_t subleaf, arch_cpuid_reg_t reg) {

@@ -4,7 +4,6 @@
 #include <lib/helpers.h>
 #include <lib/types.h>
 #include <memory/page_cache.h>
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 

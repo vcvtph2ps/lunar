@@ -2,7 +2,6 @@
 #include <lib/hashmap.h>
 #include <lib/helpers.h>
 #include <lib/list.h>
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 

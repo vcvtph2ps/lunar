@@ -10,7 +10,6 @@
 #include <common/sync/wait_obj.h>
 #include <lib/helpers.h>
 #include <memory/heap.h>
-#include <stdbool.h>
 #include <stdint.h>
 
 /* Serial Port Registers */

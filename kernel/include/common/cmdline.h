@@ -1,7 +1,6 @@
 #pragma once
 
 #include <common/init.h>
-#include <stdbool.h>
 
 void cmdline_parse(const char* cmdline);
 

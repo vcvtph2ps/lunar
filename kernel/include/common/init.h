@@ -2,7 +2,6 @@
 
 #include <lib/helpers.h>
 #include <protocol/bootinfo.h>
-#include <stdbool.h>
 #include <stdint.h>
 
 typedef enum {

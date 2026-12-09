@@ -3,7 +3,6 @@
 #include <common/memory.h>
 #include <lib/types.h>
 #include <memory/vmk.h>
-#include <stdbool.h>
 #include <stdint.h>
 
 typedef uint64_t arch_pte_entry_t;

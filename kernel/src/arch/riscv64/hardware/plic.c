@@ -9,7 +9,6 @@
 #include <common/log.h>
 #include <lib/types.h>
 #include <memory/vmk.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include <uacpi/acpi.h>
 #include <uacpi/status.h>

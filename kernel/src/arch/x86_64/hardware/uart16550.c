@@ -11,7 +11,6 @@
 #include <lib/helpers.h>
 #include <lib/types.h>
 #include <memory/vmk.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include <uacpi/resources.h>
 #include <uacpi/status.h>

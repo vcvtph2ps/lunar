@@ -1,5 +1,4 @@
 #pragma once
-#include <stdbool.h>
 #include <stddef.h>
 
 /// @brief Creates one console terminal per framebuffer and registers a log sink

@@ -3,7 +3,6 @@
 #include <memory/pte.h>
 #include <memory/ptm.h>
 #include <memory/vmk.h>
-#include <stdbool.h>
 #include <stdint.h>
 
 typedef enum {

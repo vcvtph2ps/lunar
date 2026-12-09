@@ -1,5 +1,4 @@
 #include <nanoprintf/nanoprintf.h>
-#include <stdbool.h>
 
 ///
 #include <common/arch.h>

@@ -1,5 +1,4 @@
 #pragma once
-#include <stdbool.h>
 #include <stddef.h>
 
 typedef void (*tty_output_serial_write_t)(const void* data, size_t len);

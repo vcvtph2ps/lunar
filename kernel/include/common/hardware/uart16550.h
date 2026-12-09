@@ -6,7 +6,6 @@
 #include <common/sync/spinlock.h>
 #include <common/sync/wait_obj.h>
 #include <lib/list.h>
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 

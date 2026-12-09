@@ -1,7 +1,6 @@
 #pragma once
 #include <common/ldr/ldr.h>
 #include <memory/vmk.h>
-#include <stdbool.h>
 
 /**
  * @brief Builds the System V ABI userspace stack frame (argc, argv, envp, auxv) on top of *inout_user_stack
