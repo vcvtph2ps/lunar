@@ -56,7 +56,7 @@ static void* try_decompress(void* initramfs_data, size_t size) {
 static vfs_result_t mount_initramfs(void* initramfs_data) {
     uint8_t* signature = (uint8_t*) initramfs_data;
     if(signature[0] != 'R' || signature[1] != 'D' || signature[2] != 'S' || signature[3] != 'K') {
-        assert("unknown initramfs type\n");
+        arch_panic("unknown initramfs type\n");
     }
 
     return vfs_mount(&g_vfs_rdsk_ops, nullptr, initramfs_data);
