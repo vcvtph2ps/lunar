@@ -104,6 +104,12 @@ void ipi_broadcast_panic(void) {
     for(uint32_t i = 0; i < g_init_boot_info->core_count; i++) {
         if(i == self)
             continue;
+
+        arch_cpu_local_t* cpu_local = cpu_local_get_other(i);
+        if(!cpu_local->online) {
+            return;
+        }
+
         ipi_send_panic(i);
     }
 }
