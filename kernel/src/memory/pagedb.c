@@ -72,7 +72,8 @@ void pagedb_set_page_type(uint64_t pfn, pagedb_entry_type_t entry_type) {
 
     ATOMIC_STORE(&page->type, entry_type, ATOMIC_RELAXED);
     if(entry_type == PAGEDB_ENTRY_TYPE_FREE) {
-        ATOMIC_STORE(&page->free.next_pfn, 0, ATOMIC_RELAXED);
+        page->order = 0;
+        page->max_order = 0;
     } else if(entry_type == PAGEDB_ENTRY_TYPE_ALLOCATED) {
         ATOMIC_STORE(&page->allocated.ref_count, 0, ATOMIC_RELAXED);
         ATOMIC_STORE(&page->allocated.map_count, 0, ATOMIC_RELAXED);

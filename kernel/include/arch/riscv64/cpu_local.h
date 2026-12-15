@@ -6,7 +6,6 @@
 #include <common/sched/sched.h>
 #include <lib/atomic_stack.h>
 #include <lib/list.h>
-#include <memory/pmm.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -29,8 +28,6 @@ struct [[gnu::aligned(64)]] arch_cpu_local {
     ipl_state_t ipl;
 
     bool panic_ipi_pending;
-
-    pmm_t pmm;
 
     scheduler_t scheduler;
 

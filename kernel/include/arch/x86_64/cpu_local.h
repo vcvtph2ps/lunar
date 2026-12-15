@@ -9,7 +9,6 @@
 #include <common/time/time.h>
 #include <lib/atomic_stack.h>
 #include <lib/list.h>
-#include <memory/pmm.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -29,8 +28,6 @@ struct [[gnu::aligned(64)]] arch_cpu_local {
     dpc_queue_t dpc_queue;
 
     ipl_state_t ipl;
-
-    pmm_t pmm;
 
     scheduler_t scheduler;
 

@@ -9,19 +9,19 @@ typedef enum {
 } pagedb_entry_type_t;
 
 typedef struct [[gnu::aligned(16)]] {
-    union {
-        struct {
-            ATOMIC uint64_t next_pfn;
-        } free;
-        struct {
-            ATOMIC uint32_t ref_count;
-            ATOMIC uint32_t map_count;
-            ATOMIC uint16_t page_level_mapping_count;
-            uint16_t pad;
-        } allocated;
-    };
+    struct {
+        ATOMIC uint32_t ref_count;
+        ATOMIC uint32_t map_count;
+        ATOMIC uint16_t page_level_mapping_count;
+    } allocated;
 
-    ATOMIC pagedb_entry_type_t type;
+    /// @brief The buddy order of the block this page heads
+    uint8_t order;
+
+    /// @brief The largest buddy order this page is allowed to coalesce into
+    uint8_t max_order;
+
+    ATOMIC uint8_t type;
 } pagedb_page_t;
 
 void pagedb_init();
