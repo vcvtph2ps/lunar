@@ -86,7 +86,7 @@ static bool internal_allocate_for_image(vma_address_space_t* address_space, cons
         void* allocated = nullptr;
         vma_result_t map_result = vmu_map_anon(address_space, VMA_NO_HINT, image_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_ZERO, &allocated);
         if(map_result != VMA_OK) {
-            LOG_KTRC("Failed to allocate memory for elf image");
+            LOG_KTRC("Failed to allocate memory for elf image\n");
             return false;
         }
         allocation.image_offset = (uintptr_t) allocated;
@@ -95,7 +95,7 @@ static bool internal_allocate_for_image(vma_address_space_t* address_space, cons
         void* result_vaddr = nullptr;
         vma_result_t map_result = vmu_map_anon(address_space, (void*) target_allocation, image_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_ZERO | VMA_FLAG_FIXED, &result_vaddr);
         if(map_result != VMA_OK) {
-            LOG_KTRC("Failed to allocate memory for elf image");
+            LOG_KTRC("Failed to allocate memory for elf image\n");
             return false;
         }
     }
@@ -208,7 +208,7 @@ static bool internal_elf_load_image(vma_address_space_t* address_space, elf64_el
     // Allocate memory for image
     bool res = internal_allocate_for_image(address_space, elf_header, phdr_cache, &allocation);
     if(!res) {
-        LOG_FAIL("elf: failed to allocate for image");
+        LOG_FAIL("elf: failed to allocate for image\n");
         heap_free(phdr_cache, sizeof(elf64_program_header_t) * elf_header->program_header_count);
         return false;
     }
@@ -264,7 +264,7 @@ static bool internal_elf_load_image(vma_address_space_t* address_space, elf64_el
 bool elf_load_file(vma_address_space_t* address_space, vfs_node_t* node, elf_loader_info_t* out_elf_loader_info) {
     vfs_node_attr_t attributes;
     if(vfs_get_attributes_node(node, &attributes) != VFS_RESULT_OK) {
-        LOG_FAIL("elf: failed to get attributes of elf file");
+        LOG_FAIL("elf: failed to get attributes of elf file\n");
         return false;
     }
 
