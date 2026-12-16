@@ -246,11 +246,11 @@ size_t string_length_n(const char* str, size_t maxlen) {
     return length;
 }
 
-[[gnu::alias("memory_compare")]] int memcmp(const void* lhs, const void* rhs, size_t count);
-[[gnu::alias("memory_copy")]] void* memcpy(void* restrict dest, const void* restrict src, size_t count);
-[[gnu::alias("memory_find_byte")]] void* memchr(const void* s, int c, size_t count);
-[[gnu::alias("memory_move")]] void memmove(void* dest, const void* src, size_t count);
-[[gnu::alias("memory_set")]] void* memset(void* dest, int ch, size_t count);
-[[gnu::alias("string_find_last_instance")]] char* strrchr(const char* str, int c);
-[[gnu::alias("string_length")]] size_t strlen(const char* str);
-[[gnu::alias("string_length_n")]] size_t strnlen(const char* str, size_t maxlen);
+[[gnu::used, gnu::visibility("default"), gnu::alias("memory_compare")]] int memcmp(const void* lhs, const void* rhs, size_t count);
+[[gnu::used, gnu::visibility("default"), gnu::alias("memory_copy")]] void* memcpy(void* restrict dest, const void* restrict src, size_t count);
+[[gnu::used, gnu::visibility("default"), gnu::alias("memory_find_byte")]] void* memchr(const void* s, int c, size_t count);
+[[gnu::used, gnu::visibility("default"), gnu::alias("memory_move")]] void memmove(void* dest, const void* src, size_t count);
+[[gnu::used, gnu::visibility("default"), gnu::alias("memory_set")]] void* memset(void* dest, int ch, size_t count);
+[[gnu::used, gnu::visibility("default"), gnu::alias("string_find_last_instance")]] char* strrchr(const char* str, int c);
+[[gnu::used, gnu::visibility("default"), gnu::alias("string_length")]] size_t strlen(const char* str);
+[[gnu::used, gnu::visibility("default"), gnu::alias("string_length_n")]] size_t strnlen(const char* str, size_t maxlen);
