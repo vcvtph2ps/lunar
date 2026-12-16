@@ -109,11 +109,9 @@ static x86_64_thread_t* sched_arch_create_thread_common(size_t tid, process_t* p
     return thread;
 }
 
-#define KERNEL_STACK_SIZE (16 * PAGE_SIZE_DEFAULT)
-
 thread_t* sched_arch_create_kernel_thread(virt_addr_t entry) {
-    virt_addr_t kernel_stack_base = (virt_addr_t) vmk_map_anon(VMA_NO_HINT, KERNEL_STACK_SIZE, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_NONE);
-    virt_addr_t kernel_stack_top = kernel_stack_base + KERNEL_STACK_SIZE;
+    virt_addr_t kernel_stack_base = (virt_addr_t) vmk_map_anon(VMA_NO_HINT, ARCH_THREAD_KERNEL_STACK_SIZE, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_NONE);
+    virt_addr_t kernel_stack_top = kernel_stack_base + ARCH_THREAD_KERNEL_STACK_SIZE;
 
     init_stack_kernel_t* init_stack = (init_stack_kernel_t*) (kernel_stack_top - sizeof(init_stack_kernel_t));
     memory_zero(init_stack, sizeof(init_stack_kernel_t));
@@ -125,8 +123,8 @@ thread_t* sched_arch_create_kernel_thread(virt_addr_t entry) {
 }
 
 thread_t* sched_arch_create_thread_user(process_t* process, virt_addr_t user_stack_top, virt_addr_t entry, bool inherit_pid) {
-    virt_addr_t kernel_stack_base = (virt_addr_t) vmk_map_anon(VMA_NO_HINT, KERNEL_STACK_SIZE, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_NONE);
-    virt_addr_t kernel_stack_top = kernel_stack_base + KERNEL_STACK_SIZE;
+    virt_addr_t kernel_stack_base = (virt_addr_t) vmk_map_anon(VMA_NO_HINT, ARCH_THREAD_KERNEL_STACK_SIZE, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_NONE);
+    virt_addr_t kernel_stack_top = kernel_stack_base + ARCH_THREAD_KERNEL_STACK_SIZE;
 
     init_stack_user_t* init_stack = (init_stack_user_t*) (kernel_stack_top - sizeof(init_stack_user_t));
     memory_zero(init_stack, sizeof(init_stack_user_t));
@@ -141,8 +139,8 @@ thread_t* sched_arch_create_thread_user(process_t* process, virt_addr_t user_sta
 }
 
 thread_t* sched_arch_fork_thread_user(process_t* process, thread_t* parent, virt_addr_t user_stack, virt_addr_t entry, arch_interrupt_regs_t* frame) {
-    virt_addr_t kernel_stack_base = (virt_addr_t) vmk_map_anon(VMA_NO_HINT, KERNEL_STACK_SIZE, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_NONE);
-    virt_addr_t kernel_stack_top = kernel_stack_base + KERNEL_STACK_SIZE;
+    virt_addr_t kernel_stack_base = (virt_addr_t) vmk_map_anon(VMA_NO_HINT, ARCH_THREAD_KERNEL_STACK_SIZE, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_NONE);
+    virt_addr_t kernel_stack_top = kernel_stack_base + ARCH_THREAD_KERNEL_STACK_SIZE;
 
     fork_stack_user_t* init_stack = (fork_stack_user_t*) (kernel_stack_top - sizeof(fork_stack_user_t));
     memory_zero(init_stack, sizeof(fork_stack_user_t));
@@ -193,8 +191,8 @@ void sched_arch_thread_destroy(thread_t* thread) {
     }
 
     if(arch_thread->kernel_stack_top != 0) {
-        virt_addr_t kernel_stack_base = arch_thread->kernel_stack_top - (KERNEL_STACK_SIZE);
-        vmk_unmap((void*) kernel_stack_base, KERNEL_STACK_SIZE);
+        virt_addr_t kernel_stack_base = arch_thread->kernel_stack_top - (ARCH_THREAD_KERNEL_STACK_SIZE);
+        vmk_unmap((void*) kernel_stack_base, ARCH_THREAD_KERNEL_STACK_SIZE);
     }
 
     heap_free(arch_thread, sizeof(x86_64_thread_t));
