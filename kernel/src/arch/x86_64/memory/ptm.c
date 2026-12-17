@@ -13,6 +13,7 @@
 #include <common/userspace/userspace.h>
 #include <lib/helpers.h>
 #include <lib/math.h>
+#include <lib/stack.h>
 #include <lib/string.h>
 #include <lib/types.h>
 #include <memory/pagedb.h>
@@ -194,6 +195,7 @@ void ptm_unmap(vma_address_space_t* address_space, uintptr_t vaddr, size_t lengt
     ptm_assert_address_range(address_space->is_user ? VMA_PRIVILEGE_USER : VMA_PRIVILEGE_KERNEL, vaddr, length);
 
     ipl_t ipl = ptm_internal_acquire_lock(&address_space->ptm);
+    stack_t deferred_table_free = { .head = nullptr };
 
     for(size_t i = 0; i < length;) {
         arch_pte_entry_t* top = (arch_pte_entry_t*) PTM_TO_HHDM(address_space->ptm.top_level_page_table);
@@ -243,7 +245,7 @@ void ptm_unmap(vma_address_space_t* address_space, uintptr_t vaddr, size_t lengt
                 break;
 
             ATOMIC_STORE(&step->table[step->index], 0, ATOMIC_SEQ_CST);
-            pmm_free_page((uintptr_t) PTM_FROM_HHDM(child->table));
+            stack_push(&deferred_table_free, (stack_node_t*) child->table);
         }
 
         i += pte_level_page_size(level);
@@ -258,6 +260,12 @@ void ptm_unmap(vma_address_space_t* address_space, uintptr_t vaddr, size_t lengt
         .type = IPI_TLB_FLUSH,
         .tlb_flush = { .vaddr = vaddr, .length = length },
     });
+
+    stack_node_t* deferred_node;
+    while((deferred_node = stack_pop(&deferred_table_free)) != nullptr) {
+        pmm_free_page((uintptr_t) PTM_FROM_HHDM(deferred_node));
+    }
+
     ptm_internal_release_lock(&address_space->ptm, ipl);
 }
 
