@@ -91,12 +91,19 @@ static bool internal_allocate_for_image(vma_address_space_t* address_space, cons
         }
         allocation.image_offset = (uintptr_t) allocated;
     } else {
-        LOG_KTRC("target_allocation = 0x%lx\n", target_allocation);
-        void* result_vaddr = nullptr;
-        vma_result_t map_result = vmu_map_anon(address_space, (void*) target_allocation, image_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_ZERO | VMA_FLAG_FIXED, &result_vaddr);
-        if(map_result != VMA_OK) {
-            LOG_KTRC("Failed to allocate memory for elf image\n");
-            return false;
+        for(size_t i = 0; i < elf_header->program_header_count; i++) {
+            if(phdr_cache[i].type != ELF_PROG_TYPE_LOAD)
+                continue;
+
+            uintptr_t seg_start = ALIGN_DOWN(phdr_cache[i].vaddr, PAGE_SIZE_DEFAULT);
+            uintptr_t seg_end = ALIGN_UP(phdr_cache[i].vaddr + phdr_cache[i].mem_size, PAGE_SIZE_DEFAULT);
+
+            void* result_vaddr = nullptr;
+            vma_result_t r = vmu_map_anon(address_space, (void*) seg_start, seg_end - seg_start, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_ZERO | VMA_FLAG_FIXED, &result_vaddr);
+            if(r != VMA_OK) {
+                LOG_KTRC("Failed to map segment %zu at 0x%lx, size 0x%lx, result=%d\n", i, seg_start, seg_end - seg_start, (int) r);
+                return false;
+            }
         }
     }
     LOG_KTRC("image_slide = 0x%lx, image_size = 0x%lx\n", allocation.image_offset, image_size);
@@ -268,7 +275,7 @@ bool elf_load_file(vma_address_space_t* address_space, vfs_node_t* node, elf_loa
         return false;
     }
 
-    if(attributes.type != VFS_NODE_TYPE_FILE && attributes.size < sizeof(elf64_elf_header_t)) {
+    if(attributes.type != VFS_NODE_TYPE_FILE || attributes.size < sizeof(elf64_elf_header_t)) {
         LOG_FAIL("elf: elf file not file or too small\n");
         return false;
     }
