@@ -290,6 +290,7 @@ static vma_region_t* clone_to(bool global_lock_acquired, uintptr_t base, size_t 
     region->cache = from->cache;
     region->protection = from->protection;
     region->dynamically_backed = from->dynamically_backed;
+    region->shared = from->shared;
     region->no_pagedb = from->no_pagedb;
 
     switch(from->type) {
@@ -308,11 +309,11 @@ static vma_region_t* clone_to(bool global_lock_acquired, uintptr_t base, size_t 
         case VMA_REGION_TYPE_FILE:
             region->type_data.file.object = from->type_data.file.object;
             if(base > from->base) {
-                assert(UINTPTR_MAX - region->type_data.file.offset > base - from->base);
-                region->type_data.file.offset += base - from->base;
+                assert(UINTPTR_MAX - from->type_data.file.offset > base - from->base);
+                region->type_data.file.offset = from->type_data.file.offset + (base - from->base);
             } else {
-                assert(region->type_data.file.offset >= from->base - base);
-                region->type_data.file.offset -= from->base - base;
+                assert(from->type_data.file.offset >= from->base - base);
+                region->type_data.file.offset = from->type_data.file.offset - (from->base - base);
             }
             break;
     }
