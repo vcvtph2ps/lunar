@@ -155,6 +155,11 @@ bool ptm_rewrite(vma_address_space_t* address_space, uintptr_t vaddr, size_t len
         uint32_t level = last->level;
         arch_pte_entry_t entry = table[index];
 
+        if(!pte_is_present(entry)) {
+            i += ARCH_PAGE_SIZE_4K;
+            continue;
+        }
+
         // Widen intermediate entries.
         for(uint32_t step = 0; step + 1 < path.step_count; step++) {
             arch_pte_entry_t* itable = path.steps[step].table;

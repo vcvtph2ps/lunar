@@ -144,6 +144,11 @@ bool ptm_rewrite(vma_address_space_t* address_space, uintptr_t vaddr, size_t len
         uint32_t level = last->level;
         arch_pte_entry_t entry = table[index];
 
+        if(!pte_is_present(entry)) {
+            i += ARCH_PAGE_SIZE_4K;
+            continue;
+        }
+
         if(pte_is_large(entry, level)) {
             size_t ps = pte_level_page_size(level);
             if((vaddr + i) % ps != 0 || length - i < ps) {
