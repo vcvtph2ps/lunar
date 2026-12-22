@@ -1,6 +1,8 @@
 #pragma once
 #include <stdint.h>
 
+#define ARCH_IO_PORT_IO_SUPPORTED 1
+
 static inline void arch_io_wait() {
     asm volatile("outb %%al, $0x80" : : "a"(0));
 }

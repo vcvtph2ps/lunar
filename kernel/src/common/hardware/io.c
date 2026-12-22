@@ -9,7 +9,7 @@
 #error "Unknown architecture"
 #endif
 
-#if !defined(__x86_64__)
+#if !ARCH_IO_PORT_IO_SUPPORTED
 [[noreturn]] static void io_port_unsupported(void) {
     arch_panic("port-mapped I/O is not supported on this architecture\n");
 }
@@ -17,7 +17,7 @@
 
 void io_wait(const io_region_t* region) {
     if(region->type == IO_TYPE_PORT) {
-#if defined(__x86_64__)
+#if ARCH_IO_PORT_IO_SUPPORTED
         arch_io_wait();
 #endif
     }
@@ -25,7 +25,7 @@ void io_wait(const io_region_t* region) {
 
 uint8_t io_read8(const io_region_t* region, size_t offset) {
     if(region->type == IO_TYPE_PORT) {
-#if defined(__x86_64__)
+#if ARCH_IO_PORT_IO_SUPPORTED
         return arch_io_port_read_u8((uint16_t) (region->base + offset));
 #else
         io_port_unsupported();
@@ -36,7 +36,7 @@ uint8_t io_read8(const io_region_t* region, size_t offset) {
 
 uint16_t io_read16(const io_region_t* region, size_t offset) {
     if(region->type == IO_TYPE_PORT) {
-#if defined(__x86_64__)
+#if ARCH_IO_PORT_IO_SUPPORTED
         return arch_io_port_read_u16((uint16_t) (region->base + offset));
 #else
         io_port_unsupported();
@@ -47,7 +47,7 @@ uint16_t io_read16(const io_region_t* region, size_t offset) {
 
 uint32_t io_read32(const io_region_t* region, size_t offset) {
     if(region->type == IO_TYPE_PORT) {
-#if defined(__x86_64__)
+#if ARCH_IO_PORT_IO_SUPPORTED
         return arch_io_port_read_u32((uint16_t) (region->base + offset));
 #else
         io_port_unsupported();
@@ -68,7 +68,7 @@ uint64_t io_read64(const io_region_t* region, size_t offset) {
 
 void io_write8(const io_region_t* region, size_t offset, uint8_t value) {
     if(region->type == IO_TYPE_PORT) {
-#if defined(__x86_64__)
+#if ARCH_IO_PORT_IO_SUPPORTED
         arch_io_port_write_u8((uint16_t) (region->base + offset), value);
         return;
 #else
@@ -80,7 +80,7 @@ void io_write8(const io_region_t* region, size_t offset, uint8_t value) {
 
 void io_write16(const io_region_t* region, size_t offset, uint16_t value) {
     if(region->type == IO_TYPE_PORT) {
-#if defined(__x86_64__)
+#if ARCH_IO_PORT_IO_SUPPORTED
         arch_io_port_write_u16((uint16_t) (region->base + offset), value);
         return;
 #else
@@ -92,7 +92,7 @@ void io_write16(const io_region_t* region, size_t offset, uint16_t value) {
 
 void io_write32(const io_region_t* region, size_t offset, uint32_t value) {
     if(region->type == IO_TYPE_PORT) {
-#if defined(__x86_64__)
+#if ARCH_IO_PORT_IO_SUPPORTED
         arch_io_port_write_u32((uint16_t) (region->base + offset), value);
         return;
 #else

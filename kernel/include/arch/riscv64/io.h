@@ -1,6 +1,8 @@
 #pragma once
 #include <stdint.h>
 
+#define ARCH_IO_PORT_IO_SUPPORTED 0
+
 static inline void arch_io_mem_write_u8(uintptr_t addr, uint8_t value) {
     asm volatile("fence iorw, ow\n\tsb %0, 0(%1)" : : "r"(value), "r"(addr) : "memory");
 }
