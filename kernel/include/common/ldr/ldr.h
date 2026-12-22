@@ -13,6 +13,9 @@ typedef struct {
     /// @brief Address the process should begin executing at
     /// @note For dynamic executables this is the interpreter's entry point, not necessarily the entry point recorded in the executable's header
     uintptr_t entry_point;
+
+    /// @brief Initial global pointer for the entry point
+    uintptr_t entry_gp;
 } ldr_image_info_t;
 
 typedef struct {
@@ -36,5 +39,6 @@ typedef struct {
  * @param load_info Command line / environment arguments for the process
  * @param inout_user_stack On entry, the top of the userspace stack. On return, the final stack pointer for the new process
  * @param entry_point Receives the address the process should start executing at
+ * @param entry_gp Receives the initial global pointer for the entry point; 0 when unused
  */
-bool ldr_setup_process(vma_address_space_t* address_space, vfs_node_t* node, const ldr_process_load_info_t* load_info, uintptr_t* inout_user_stack, uintptr_t* entry_point);
+bool ldr_setup_process(vma_address_space_t* address_space, vfs_node_t* node, const ldr_process_load_info_t* load_info, uintptr_t* inout_user_stack, uintptr_t* entry_point, uintptr_t* entry_gp);

@@ -24,6 +24,9 @@ typedef struct {
 
     /// @brief Load base of the interperter (ld.so, or other); 0 if no interpreter
     uintptr_t interp_base;
+
+    /// @brief Initial global pointer for the entry point
+    uintptr_t entry_gp;
 } elf_loader_info_t;
 
 /**

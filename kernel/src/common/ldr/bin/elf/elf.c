@@ -181,6 +181,7 @@ static bool internal_elf_handle_pt_interp(vma_address_space_t* address_space, vf
 
     out_loader_info->executable_entry_point = interp_loader_info.executable_entry_point;
     out_loader_info->interp_base = interp_loader_info.image_offset;
+    out_loader_info->entry_gp = interp_loader_info.entry_gp;
 
     heap_free((void*) phdr_data, phdr->file_size);
     return true;
@@ -235,6 +236,44 @@ static bool internal_elf_load_image(vma_address_space_t* address_space, elf64_el
 
     if(out_loader_info->program_header_table == 0) {
         out_loader_info->program_header_table = allocation.image_offset + elf_header->program_header_offset;
+    }
+
+    out_loader_info->entry_gp = 0;
+    for(size_t i = 0; i < elf_header->program_header_count; i++) {
+        if(phdr_cache[i].type != ELF_PROG_TYPE_DYNAMIC || phdr_cache[i].file_size < sizeof(elf64_dynamic_t)) {
+            continue;
+        }
+
+        elf64_dynamic_t* dynamic = heap_alloc(phdr_cache[i].file_size);
+        if(dynamic == nullptr) {
+            continue;
+        }
+
+        io_request_t io_req;
+        io_req.type = IO_REQUEST_READ;
+        io_req.read.buffer = IO_BUFFER_CREATE_KERNEL(dynamic, phdr_cache[i].file_size);
+        io_req.read.count = phdr_cache[i].file_size;
+        io_req.read.offset = phdr_cache[i].offset;
+        io_req.read.bytes_read = 0;
+        io_req.no_block = false;
+
+        if(vfs_perform_io_node(node, &io_req) == VFS_RESULT_OK) {
+            size_t count = phdr_cache[i].file_size / sizeof(elf64_dynamic_t);
+            for(size_t j = 0; j < count; j++) {
+                if(dynamic[j].tag == ELF_DYN_PLTGOT) {
+                    out_loader_info->entry_gp = allocation.image_offset + dynamic[j].val;
+                    break;
+                }
+                if(dynamic[j].tag == ELF_DYN_NULL) {
+                    break;
+                }
+            }
+        }
+
+        heap_free(dynamic, phdr_cache[i].file_size);
+        if(out_loader_info->entry_gp != 0) {
+            break;
+        }
     }
 
     for(size_t i = 0; i < elf_header->program_header_count; i++) {
@@ -324,6 +363,7 @@ static bool elf_load_file_ldr(vma_address_space_t* address_space, vfs_node_t* no
     }
 
     out_image->entry_point = loader_info->executable_entry_point;
+    out_image->entry_gp = loader_info->entry_gp;
     *(elf_loader_info_t**) out_format_info = loader_info;
     return true;
 }

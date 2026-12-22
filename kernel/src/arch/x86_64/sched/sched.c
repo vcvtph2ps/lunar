@@ -122,7 +122,8 @@ thread_t* sched_arch_create_kernel_thread(virt_addr_t entry) {
     return &sched_arch_create_thread_common(thread_allocate_id(), nullptr, &CPU_LOCAL_READ(self)->scheduler, kernel_stack_top, (uintptr_t) init_stack)->common;
 }
 
-thread_t* sched_arch_create_thread_user(process_t* process, virt_addr_t user_stack_top, virt_addr_t entry, bool inherit_pid) {
+thread_t* sched_arch_create_thread_user(process_t* process, virt_addr_t user_stack_top, virt_addr_t entry, uintptr_t entry_gp, bool inherit_pid) {
+    (void) entry_gp;
     virt_addr_t kernel_stack_base = (virt_addr_t) vmk_map_anon(VMA_NO_HINT, ARCH_THREAD_KERNEL_STACK_SIZE, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_NONE);
     virt_addr_t kernel_stack_top = kernel_stack_base + ARCH_THREAD_KERNEL_STACK_SIZE;
 

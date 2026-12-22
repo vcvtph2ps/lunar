@@ -28,10 +28,11 @@ thread_t* sched_arch_create_kernel_thread(virt_addr_t entry_point);
  * @param process The process to create the thread in
  * @param user_stack_top The top of the user stack for the new thread
  * @param entry The entry point virtual address for the thread
+ * @param entry_gp Initial global pointer for the entry point
  * @param inherit_pid Whether the thread should inherit the process ID
  * @return A pointer to the newly created thread structure
  */
-thread_t* sched_arch_create_thread_user(process_t* process, virt_addr_t user_stack_top, virt_addr_t entry, bool inherit_pid);
+thread_t* sched_arch_create_thread_user(process_t* process, virt_addr_t user_stack_top, virt_addr_t entry, uintptr_t entry_gp, bool inherit_pid);
 
 /**
  * @brief Creates a user thread with the register frame

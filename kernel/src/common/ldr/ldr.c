@@ -34,7 +34,7 @@ static bool ldr_read(vfs_node_t* node, size_t offset, void* buffer, size_t size,
     return true;
 }
 
-static bool ldr_setup_process_shebang(vma_address_space_t* address_space, vfs_node_t* node, const ldr_process_load_info_t* load_info, uintptr_t* inout_user_stack, uintptr_t* entry_point) {
+static bool ldr_setup_process_shebang(vma_address_space_t* address_space, vfs_node_t* node, const ldr_process_load_info_t* load_info, uintptr_t* inout_user_stack, uintptr_t* entry_point, uintptr_t* entry_gp) {
     vfs_node_attr_t attributes;
     if(vfs_get_attributes_node(node, &attributes) != VFS_RESULT_OK) {
         LOG_FAIL("ldr: failed to get attributes of file\n");
@@ -181,7 +181,7 @@ static bool ldr_setup_process_shebang(vma_address_space_t* address_space, vfs_no
     new_load_info.argc = new_argc;
     new_load_info.envc = load_info->envc;
 
-    bool result = ldr_setup_process(address_space, interpreter_node, &new_load_info, inout_user_stack, entry_point);
+    bool result = ldr_setup_process(address_space, interpreter_node, &new_load_info, inout_user_stack, entry_point, entry_gp);
 
     vfs_node_put(interpreter_node);
     heap_free((void*) new_argv, sizeof(const char*) * new_argc);
@@ -194,7 +194,7 @@ static bool ldr_setup_process_shebang(vma_address_space_t* address_space, vfs_no
     return result;
 }
 
-bool ldr_setup_process(vma_address_space_t* address_space, vfs_node_t* node, const ldr_process_load_info_t* load_info, uintptr_t* inout_user_stack, uintptr_t* entry_point) {
+bool ldr_setup_process(vma_address_space_t* address_space, vfs_node_t* node, const ldr_process_load_info_t* load_info, uintptr_t* inout_user_stack, uintptr_t* entry_point, uintptr_t* entry_gp) {
     vfs_node_attr_t attributes;
     if(vfs_get_attributes_node(node, &attributes) != VFS_RESULT_OK) {
         LOG_FAIL("ldr: failed to get attributes of file\n");
@@ -218,7 +218,7 @@ bool ldr_setup_process(vma_address_space_t* address_space, vfs_node_t* node, con
 
     if(buffer[0] == '#' && buffer[1] == '!') {
         heap_free(buffer, sniff_size);
-        return ldr_setup_process_shebang(address_space, node, load_info, inout_user_stack, entry_point);
+        return ldr_setup_process_shebang(address_space, node, load_info, inout_user_stack, entry_point, entry_gp);
     }
 
     ldr_loader_t* loader = nullptr;
@@ -249,5 +249,6 @@ bool ldr_setup_process(vma_address_space_t* address_space, vfs_node_t* node, con
     }
 
     *entry_point = image.entry_point;
+    *entry_gp = image.entry_gp;
     return true;
 }

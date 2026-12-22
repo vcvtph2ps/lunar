@@ -209,9 +209,10 @@ process_t* process_create_from_file(vfs_node_t* node, const ldr_process_load_inf
     uintptr_t user_stack = (uintptr_t) user_stack_ptr;
 
     uintptr_t entry_point;
+    uintptr_t entry_gp;
 
     uintptr_t user_stack_top = user_stack + stack_virt_size;
-    bool success = ldr_setup_process(process_address_space, node, load_info, &user_stack_top, &entry_point);
+    bool success = ldr_setup_process(process_address_space, node, load_info, &user_stack_top, &entry_point, &entry_gp);
     if(!success) {
         LOG_FAIL("process: failed to load process\n");
         vmu_address_space_destroy(process_address_space);
@@ -243,7 +244,7 @@ process_t* process_create_from_file(vfs_node_t* node, const ldr_process_load_inf
         return nullptr;
     }
 
-    thread_t* thread = sched_arch_create_thread_user(process, user_stack_top, entry_point, true);
+    thread_t* thread = sched_arch_create_thread_user(process, user_stack_top, entry_point, entry_gp, true);
     assert(thread != nullptr);
 
     /// The thread references its process for as long as it lives
@@ -270,9 +271,10 @@ bool process_exec_from_file(process_t* current, vfs_node_t* node, const ldr_proc
     uintptr_t user_stack = (uintptr_t) user_stack_ptr;
 
     uintptr_t entry_point;
+    uintptr_t entry_gp;
 
     uintptr_t user_stack_top = user_stack + stack_virt_size;
-    bool success = ldr_setup_process(process_address_space, node, load_info, &user_stack_top, &entry_point);
+    bool success = ldr_setup_process(process_address_space, node, load_info, &user_stack_top, &entry_point, &entry_gp);
     if(!success) {
         LOG_FAIL("process: failed to load process\n");
         vmu_address_space_destroy(process_address_space);
@@ -319,7 +321,7 @@ bool process_exec_from_file(process_t* current, vfs_node_t* node, const ldr_proc
 
     // @hack: this sucks so bad
     current_thread->tid = thread_allocate_id();
-    thread_t* thread = sched_arch_create_thread_user(current, user_stack_top, entry_point, true);
+    thread_t* thread = sched_arch_create_thread_user(current, user_stack_top, entry_point, entry_gp, true);
     assert(thread != nullptr);
 
     /// The thread references its process for as long as it lives

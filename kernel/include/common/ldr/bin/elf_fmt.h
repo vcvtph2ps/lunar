@@ -73,6 +73,7 @@ typedef struct {
 } elf64_dynamic_t;
 
 #define ELF_DYN_NULL 0
+#define ELF_DYN_PLTGOT 3
 #define ELF_DYN_PLTRELSZ 2
 #define ELF_DYN_HASH 4
 #define ELF_DYN_STRTAB 5
