@@ -78,9 +78,7 @@ static bool internal_allocate_for_image(vma_address_space_t* address_space, cons
 
     LOG_KTRC("lowest_address = 0x%lx, highest_address = 0x%lx\n", allocation.image_start_address, allocation.image_end_address);
 
-    uintptr_t target_allocation = allocation.image_start_address + allocation.image_offset;
     size_t image_size = ALIGN_UP((allocation.image_end_address - allocation.image_start_address), PAGE_SIZE_DEFAULT);
-    LOG_KTRC("target_allocation = 0x%lx, image_size = 0x%lx\n", target_allocation, image_size);
 
     if(elf_header->type == ELF_TYPE_DYN) {
         void* allocated = nullptr;
