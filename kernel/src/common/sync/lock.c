@@ -75,8 +75,8 @@ void lock_release(lock_t* lock) {
         ATOMIC_STORE(&lock->state, LOCK_STATE_LOCKED, ATOMIC_RELEASE);
     }
 
+    spinlock_noint_release(&lock->lock, interrupt_state);
     wait_obj_signal(&lock->wait_obj, 1);
 
-    spinlock_noint_release(&lock->lock, interrupt_state);
     ipl_lower(ipl);
 }
