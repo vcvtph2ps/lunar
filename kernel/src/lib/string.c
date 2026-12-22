@@ -85,7 +85,8 @@ int memory_compare(const void* lhs, const void* rhs, size_t count) {
 void* memory_find_byte(const void* s, int c, size_t count) {
     const uint8_t* p = (const uint8_t*) s;
     for(size_t i = 0; i < count; i++) {
-        if(p[i] == (uint8_t) c) return (void*) (p + i);
+        if(p[i] == (uint8_t) c)
+            return (void*) (p + i);
     }
     return nullptr;
 }
@@ -234,8 +235,10 @@ int string_find_first_instance(const char* s, char c, size_t size) {
 char* string_find_last_instance(const char* str, int c) {
     const char* last = nullptr;
     for(;;) {
-        if(*str == (char) c) last = str;
-        if(*str == '\0') break;
+        if(*str == (char) c)
+            last = str;
+        if(*str == '\0')
+            break;
         str++;
     }
     return (char*) last;
