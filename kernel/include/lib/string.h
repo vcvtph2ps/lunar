@@ -5,7 +5,7 @@
 void* memory_set(void* dest, int ch, size_t count);
 void* memory_zero(void* dest, size_t count);
 void* memory_copy(void* restrict dest, const void* restrict src, size_t count);
-void memory_move(void* dest, const void* src, size_t count);
+void* memory_move(void* dest, const void* src, size_t count);
 [[nodiscard]] int memory_compare(const void* lhs, const void* rhs, size_t count);
 
 [[nodiscard]] int string_find_first_instance(const char* s, char c, size_t size);

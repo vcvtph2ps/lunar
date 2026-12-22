@@ -90,14 +90,21 @@ void* memory_find_byte(const void* s, int c, size_t count) {
     return nullptr;
 }
 
-[[gnu::weak]] void memory_move(void* dest, const void* src, size_t count) {
-    if(src == dest)
-        return;
-    if(src > dest) {
-        for(size_t i = 0; i < count; i++) ((uint8_t*) dest)[i] = ((uint8_t*) src)[i];
+[[gnu::weak]] void* memory_move(void* dest, const void* src, size_t n) {
+    uintptr_t d = (uintptr_t) dest, s = (uintptr_t) src;
+    if(d == s)
+        return dest;
+    if(d - s >= n && s - d >= n)
+        return memory_copy(dest, src, n); // no overlap
+
+    uint8_t* pd = dest;
+    const uint8_t* ps = src;
+    if(d < s) {
+        for(size_t i = 0; i < n; i++) pd[i] = ps[i];
     } else {
-        for(size_t i = count; i > 0; i--) ((uint8_t*) dest)[i - 1] = ((uint8_t*) src)[i - 1];
+        while(n--) pd[n] = ps[n];
     }
+    return dest;
 }
 
 [[gnu::weak]] void* memory_set(void* s, int c, size_t n) {
@@ -249,7 +256,7 @@ size_t string_length_n(const char* str, size_t maxlen) {
 [[gnu::used, gnu::visibility("default"), gnu::alias("memory_compare")]] int memcmp(const void* lhs, const void* rhs, size_t count);
 [[gnu::used, gnu::visibility("default"), gnu::alias("memory_copy")]] void* memcpy(void* restrict dest, const void* restrict src, size_t count);
 [[gnu::used, gnu::visibility("default"), gnu::alias("memory_find_byte")]] void* memchr(const void* s, int c, size_t count);
-[[gnu::used, gnu::visibility("default"), gnu::alias("memory_move")]] void memmove(void* dest, const void* src, size_t count);
+[[gnu::used, gnu::visibility("default"), gnu::alias("memory_move")]] void* memmove(void* dest, const void* src, size_t count);
 [[gnu::used, gnu::visibility("default"), gnu::alias("memory_set")]] void* memset(void* dest, int ch, size_t count);
 [[gnu::used, gnu::visibility("default"), gnu::alias("string_find_last_instance")]] char* strrchr(const char* str, int c);
 [[gnu::used, gnu::visibility("default"), gnu::alias("string_length")]] size_t strlen(const char* str);
