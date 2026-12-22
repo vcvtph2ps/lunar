@@ -8,11 +8,12 @@
 #include <common/sync/spinlock.h>
 #include <lib/helpers.h>
 #include <lib/list.h>
+#include <memory/pmm.h>
+#include <memory/ptm.h>
 #include <memory/slab.h>
 
 static slab_cache_t* g_dpc_cache;
 
-#define DPC_STACK_SIZE 4 * PAGE_SIZE_DEFAULT
 
 void dpc_init(uint32_t core_id) {
     if(INIT_CORE_IS_BSP(core_id)) {

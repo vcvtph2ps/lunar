@@ -2,6 +2,9 @@
 
 #include <common/sync/spinlock.h>
 #include <lib/list.h>
+#include <lib/types.h>
+
+#define DPC_STACK_SIZE (4 * PAGE_SIZE_DEFAULT)
 
 typedef struct dpc dpc_t;
 
