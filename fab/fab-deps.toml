@@ -1,7 +1,7 @@
 [prekernel-protocol]
 type = "git"
 url = "https://github.com/vcvtph2ps/theia"
-revision = "8892c3a86e6758c8827ddc44a376c6c53a727c40"
+revision = "94376436bb05fd547141f41d48153fd86ddcf4f7"
 
 [flanterm]
 type = "git"
