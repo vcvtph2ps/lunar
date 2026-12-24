@@ -17,7 +17,7 @@ int memory_compare(const void* lhs, const void* rhs, size_t count) {
 
 // taken from https://git.evalyngoemer.com/evalynOS/evalynOS/src/commit/54fc9102b75f853f05f3326c2a3ad84f082ff31e/kernel/src/libc/string.c
 // thanks evalyn :3
-[[gnu::weak]] void* memory_copy(void* restrict dest, const void* restrict src, size_t n) {
+void* memory_copy(void* restrict dest, const void* restrict src, size_t n) {
 // on x86 do a rep movsb if copying 2kb+
 #if defined(__x86_64__)
     if(n >= 2048) {
@@ -91,7 +91,7 @@ void* memory_find_byte(const void* s, int c, size_t count) {
     return nullptr;
 }
 
-[[gnu::weak]] void* memory_move(void* dest, const void* src, size_t n) {
+void* memory_move(void* dest, const void* src, size_t n) {
     uintptr_t d = (uintptr_t) dest, s = (uintptr_t) src;
     if(d == s)
         return dest;
@@ -108,7 +108,7 @@ void* memory_find_byte(const void* s, int c, size_t count) {
     return dest;
 }
 
-[[gnu::weak]] void* memory_set(void* s, int c, size_t n) {
+void* memory_set(void* s, int c, size_t n) {
 // on x86 do a rep stosb if setting more than 2kb
 #if defined(__x86_64__)
     if(n >= 2048) {

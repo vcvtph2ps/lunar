@@ -41,6 +41,7 @@ if opt_arch == "riscv64" then
         "-march=rv64imac_zicsr_zifencei_zihintpause",
         "-mabi=lp64",
         "-mcmodel=medlow",
+        "-mstrict-align"
     }
 else
     target_flags = {
@@ -52,10 +53,20 @@ else
     }
 end
 
+local protection_flags
+if opt_build_type == "debug" then
+    protection_flags = { "-fsanitize=undefined", "-fstack-protector-all" }
+else
+    protection_flags = { "-fsanitize=alignment", "-fstack-protector-strong" }
+end
+
 table.extend(base_flags, target_flags)
+table.extend(base_flags, protection_flags)
 
 local dependency_flags = helpers.with_flags(base_flags, optmization_flags)
 local kernel_flags = helpers.with_flags(base_flags, warning_flags)
+table.extend(kernel_flags, optmization_flags)
+
 return {
     ["base"] = base_flags,
     ["dependency"] = dependency_flags,
