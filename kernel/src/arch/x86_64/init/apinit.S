@@ -4,7 +4,6 @@
 .globl g_apinit_end
 .type g_apinit_start, @function
 
-// cpp helpers (replace NASM's %define off/off_cs)
 #define OFF(name) [ebx + OFF_##name]
 #define OFF_CS(name) cs:[OFF_##name]
 
