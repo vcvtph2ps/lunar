@@ -13,7 +13,15 @@ typedef enum {
 /**
  * @brief Hint to the processor that we are in a tight loop and it should relax
  */
-void arch_spin_hint();
+[[gnu::always_inline]] static inline void arch_spin_hint() {
+#if defined(__x86_64__)
+    __asm__ volatile("pause" ::: "memory");
+#elif defined(__riscv)
+    __asm__ volatile("pause" ::: "memory");
+#else
+#error "Unknown architecture"
+#endif
+}
 
 /**
  * @brief Memory fence to ensure that all memory operations before this point are completed

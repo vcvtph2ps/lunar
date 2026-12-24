@@ -7,10 +7,6 @@
 #include <common/log.h>
 #include <lib/helpers.h>
 
-[[gnu::always_inline]] inline void arch_spin_hint() {
-    __asm__ volatile("pause" ::: "memory");
-}
-
 [[gnu::always_inline]] void arch_memory_fence(arch_memory_fence_type_t type) {
     switch(type) {
         case ARCH_MEMORY_FENCE_LOAD:   __asm__ volatile("lfence" ::: "memory"); return;
