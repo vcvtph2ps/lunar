@@ -150,6 +150,7 @@ static void process_init_common(process_t* process) {
     memory_zero(&process->status, sizeof(process_status_t));
     process->status.lock = SPINLOCK_INIT;
     process->status.state = PROCESS_RUNNING;
+    process->pending_exec = nullptr;
 }
 
 process_t* process_fork(process_t* parent) {
@@ -202,7 +203,9 @@ process_t* process_create_from_file(vfs_node_t* node, const ldr_process_load_inf
 
     size_t stack_virt_size = 1024 * PAGE_SIZE_DEFAULT;
     void* user_stack_ptr = nullptr;
-    if(vmu_map_anon(process_address_space, (void*) (MEMORY_USERSPACE_END - (10 * PAGE_SIZE_DEFAULT) - stack_virt_size), stack_virt_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_FIXED | VMA_FLAG_ZERO | VMA_FLAG_DYNAMICALLY_BACKED, &user_stack_ptr) != VMA_OK) {
+    if(vmu_map_anon(process_address_space, (void*) (MEMORY_USERSPACE_END - (10 * PAGE_SIZE_DEFAULT) - stack_virt_size), stack_virt_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_FIXED | VMA_FLAG_ZERO | VMA_FLAG_DYNAMICALLY_BACKED, &user_stack_ptr) !=
+       VMA_OK)
+    {
         vmu_address_space_destroy(process_address_space);
         return nullptr;
     }
@@ -257,15 +260,17 @@ process_t* process_create_from_file(vfs_node_t* node, const ldr_process_load_inf
     return process;
 }
 
-bool process_exec_from_file(process_t* current, vfs_node_t* node, const ldr_process_load_info_t* load_info, thread_t** out_thread) {
-    vma_address_space_t* process_address_space = vmu_new();
-    if(process_address_space == nullptr)
+bool process_exec_prepare(process_t* process, vfs_node_t* node, const ldr_process_load_info_t* load_info) {
+    vma_address_space_t* new_address_space = vmu_new();
+    if(new_address_space == nullptr)
         return false;
 
     size_t stack_virt_size = 1024 * PAGE_SIZE_DEFAULT;
     void* user_stack_ptr = nullptr;
-    if(vmu_map_anon(process_address_space, (void*) (MEMORY_USERSPACE_END - (10 * PAGE_SIZE_DEFAULT) - stack_virt_size), stack_virt_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_FIXED | VMA_FLAG_ZERO | VMA_FLAG_DYNAMICALLY_BACKED, &user_stack_ptr) != VMA_OK) {
-        vmu_address_space_destroy(process_address_space);
+    if(vmu_map_anon(new_address_space, (void*) (MEMORY_USERSPACE_END - (10 * PAGE_SIZE_DEFAULT) - stack_virt_size), stack_virt_size, VMA_PROT_RW, VMA_CACHE_NORMAL, VMA_FLAG_FIXED | VMA_FLAG_ZERO | VMA_FLAG_DYNAMICALLY_BACKED, &user_stack_ptr) !=
+       VMA_OK)
+    {
+        vmu_address_space_destroy(new_address_space);
         return false;
     }
     uintptr_t user_stack = (uintptr_t) user_stack_ptr;
@@ -274,22 +279,23 @@ bool process_exec_from_file(process_t* current, vfs_node_t* node, const ldr_proc
     uintptr_t entry_gp;
 
     uintptr_t user_stack_top = user_stack + stack_virt_size;
-    bool success = ldr_setup_process(process_address_space, node, load_info, &user_stack_top, &entry_point, &entry_gp);
+    bool success = ldr_setup_process(new_address_space, node, load_info, &user_stack_top, &entry_point, &entry_gp);
     if(!success) {
         LOG_FAIL("process: failed to load process\n");
-        vmu_address_space_destroy(process_address_space);
+        vmu_address_space_destroy(new_address_space);
         return false;
     }
 
     thread_t* current_thread = sched_arch_thread_current();
 
-    ipl_t ipl = spinlock_acquire(&current->thread_list_lock);
-    size_t sibling_count = current->thread_list.count - 1;
+    /// Kill every other thread of the process and wait for them to terminate
+    ipl_t ipl = spinlock_acquire(&process->thread_list_lock);
+    size_t sibling_count = process->thread_list.count - 1;
     size_t sibling_capacity = MATH_MAX(sibling_count, 1);
     wait_obj_t** thread_wait_objs = __builtin_alloca(sizeof(wait_obj_t*) * sibling_capacity);
     thread_t** sibling_threads = __builtin_alloca(sizeof(thread_t*) * sibling_capacity);
     size_t i = 0;
-    LIST_FOR_EACH(&current->thread_list, thread_list_node) {
+    LIST_FOR_EACH(&process->thread_list, thread_list_node) {
         thread_t* thread = CONTAINER_OF(thread_list_node, thread_t, list_node_process);
         if(thread != current_thread) {
             /// Take a reference while we wait on the thread, it may be retired and freed as soon as it dies
@@ -300,36 +306,68 @@ bool process_exec_from_file(process_t* current, vfs_node_t* node, const ldr_proc
             i++;
         }
     }
+    spinlock_release(&process->thread_list_lock, ipl);
 
-    spinlock_release(&current->thread_list_lock, ipl);
     sched_wait_multiple(thread_wait_objs, sibling_count, WAIT_OBJ_WAIT_ALL, UINT64_MAX);
 
     for(size_t k = 0; k < sibling_count; k++) {
         thread_deref(sibling_threads[k]);
     }
 
+    fd_store_handle_execute(process->fd_store);
 
-    fd_store_handle_execute(current->fd_store);
+    process_exec_job_t* job = heap_zalloc(sizeof(process_exec_job_t));
+    assert(job != nullptr);
+    job->new_address_space = new_address_space;
+    job->user_stack_top = user_stack_top;
+    job->entry_point = entry_point;
+    job->entry_gp = entry_gp;
 
-    /// Swap to the new address space before taking the old one down, the current core may still have it loaded
-    vma_address_space_t* old_address_space = current->address_space;
-    current->address_space = process_address_space;
-    ptm_load_address_space(process_address_space);
+    /// Hold the process for the job, and prepare exec
+    process_ref(process);
 
-    /// The old address space is not used by anything anymore, tear it down
+    ipl = spinlock_acquire(&process->thread_list_lock);
+    process->pending_exec = job;
+    spinlock_release(&process->thread_list_lock, ipl);
+
+    return true;
+}
+
+void process_exec_commit(process_t* process) {
+    process_exec_job_t* job = process->pending_exec;
+    assert(job != nullptr);
+    process->pending_exec = nullptr;
+
+    /// Every thread of the old address space is gone, so we can replace it now
+    vma_address_space_t* old_address_space = process->address_space;
+    process->address_space = job->new_address_space;
     vmu_address_space_destroy(old_address_space);
 
-    // @hack: this sucks so bad
-    current_thread->tid = thread_allocate_id();
-    thread_t* thread = sched_arch_create_thread_user(current, user_stack_top, entry_point, entry_gp, true);
+    thread_t* thread = sched_arch_create_thread_user(process, job->user_stack_top, job->entry_point, job->entry_gp, true);
     assert(thread != nullptr);
 
     /// The thread references its process for as long as it lives
-    process_ref(current);
-    list_push(&current->thread_list, &thread->list_node_process);
-    *out_thread = thread;
+    process_ref(process);
+    list_push(&process->thread_list, &thread->list_node_process);
+    sched_thread_schedule(thread);
 
-    return true;
+    heap_free(job, sizeof(process_exec_job_t));
+
+    /// Drop the reference the job held on the process
+    process_deref(process);
+}
+
+void process_exec_abort(process_t* process) {
+    process_exec_job_t* job = process->pending_exec;
+    assert(job != nullptr);
+    process->pending_exec = nullptr;
+
+    /// The old address space is left alone
+    vmu_address_space_destroy(job->new_address_space);
+    heap_free(job, sizeof(process_exec_job_t));
+
+    /// Drop the reference the job held on the process
+    process_deref(process);
 }
 
 void process_kill(process_t* process, process_status_state_t state, int32_t exit_code) {

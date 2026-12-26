@@ -175,6 +175,7 @@ void vmu_address_space_destroy(vma_address_space_t* address_space) {
     assert(address_space != nullptr);
     assert(address_space->is_user);
     assert(address_space != g_vmk_global_address_space);
+    assert(!vmu_is_locked(address_space) && "address space must not be freed while its lock is held");
 
     rb_node_t* node;
     while((node = rb_find_first(&address_space->regions_tree)) != nullptr) {

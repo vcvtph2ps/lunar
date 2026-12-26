@@ -74,17 +74,38 @@ static void reaper_reap_thread(thread_t* thread) {
     ipl_t ipl = spinlock_acquire(&process->thread_list_lock);
     list_node_delete(&process->thread_list, &thread->list_node_process);
     bool last_thread = process->thread_list.count == 0;
+    bool execing = process->pending_exec != nullptr;
     spinlock_release(&process->thread_list_lock, ipl);
 
     LOG_KTRC("reaper: processed thread %u of process %u (exit code %d, %zu threads left)\n", thread->tid, process->process_id, ATOMIC_LOAD(&thread->exit_code, ATOMIC_RELAXED), process->thread_list.count);
 
+    /// A pending exec is only committed if the process is still alive, a process killed while exec'ing must die
+    bool commit_exec = false;
     if(last_thread) {
-        reaper_reap_process(process);
+        if(execing) {
+            ipl_t status_ipl = spinlock_acquire(&process->status.lock);
+            commit_exec = process->status.state == PROCESS_RUNNING;
+            spinlock_release(&process->status.lock, status_ipl);
+        }
+
+        /// A process that is going to commit an exec is not exiting
+        if(!commit_exec) {
+            reaper_reap_process(process);
+        }
     }
 
     /// Release the reference the process' thread list held on the thread
     /// @note this needs to happen *after* the reparent, or else we risk destroying the parent object
     thread_deref(thread);
+
+    /// Now we can commit/abort the exec from this thread
+    if(last_thread && execing) {
+        if(commit_exec) {
+            process_exec_commit(process);
+        } else {
+            process_exec_abort(process);
+        }
+    }
 }
 
 

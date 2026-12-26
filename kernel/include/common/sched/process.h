@@ -26,6 +26,13 @@ typedef enum {
 } process_status_state_t;
 
 typedef struct {
+    vma_address_space_t* new_address_space;
+    virt_addr_t user_stack_top;
+    virt_addr_t entry_point;
+    uintptr_t entry_gp;
+} process_exec_job_t;
+
+typedef struct {
     spinlock_t lock;
     process_status_state_t state;
 
@@ -76,6 +83,9 @@ struct process {
     vfs_node_t* current_working_dir;
     fd_store_t* fd_store;
 
+    /// @brief Non null while exec() is pending
+    process_exec_job_t* pending_exec;
+
     /// Signal handlers set by sigaction
     struct {
         spinlock_t lock;
@@ -119,7 +129,23 @@ thread_t* process_find_thread_by_id(process_t* process, uint32_t tid);
  */
 process_t* process_create_from_file(vfs_node_t* node, const ldr_process_load_info_t* load_info, vfs_node_t* current_working_dir, thread_t** out_thread);
 
-bool process_exec_from_file(process_t* current, vfs_node_t* node, const ldr_process_load_info_t* load_info, thread_t** out_thread);
+/**
+ * @brief Builds a new image for @p process
+ * @return true if the new image was prepared and the exec armed
+ */
+bool process_exec_prepare(process_t* process, vfs_node_t* node, const ldr_process_load_info_t* load_info);
+
+/**
+ * @brief Commits a prepared exec
+ * @note Must only run once every thread of the old address space has been destroyed
+ */
+void process_exec_commit(process_t* process);
+
+/**
+ * @brief Discards a prepared exec, e.g. because the process was killed while exec'ing
+ * @note Must only run once every thread of the old address space has been destroyed
+ */
+void process_exec_abort(process_t* process);
 
 /**
  * @brief Creates a process from the parent process

@@ -497,9 +497,7 @@ static syscall_ret_t execve_internal(vfs_node_t* node, uintptr_t argv_ptr, uintp
 
     LOG_UTRC("process exec'd\n");
 
-    thread_t* thread;
-
-    bool success = process_exec_from_file(sched_arch_thread_current()->process, node, &load_info, &thread);
+    bool success = process_exec_prepare(sched_arch_thread_current()->process, node, &load_info);
     free_string_array(argv, argc);
     free_string_array(envp, envc);
 
@@ -507,7 +505,6 @@ static syscall_ret_t execve_internal(vfs_node_t* node, uintptr_t argv_ptr, uintp
         return SYSCALL_RET_ERROR(SYSCALL_ERROR_NO_EXEC);
     }
 
-    sched_thread_schedule(thread);
     sched_terminate_current_thread();
 }
 
