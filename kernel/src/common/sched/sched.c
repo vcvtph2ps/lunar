@@ -301,6 +301,8 @@ void sched_thread_init_common(thread_t* prev) {
     CPU_LOCAL_WRITE(current_thread, CONTAINER_OF(idle_thread, x86_64_thread_t, common));
 #elif defined(__riscv) && __riscv_xlen == 64
     CPU_LOCAL_WRITE(current_thread, CONTAINER_OF(idle_thread, riscv64_thread_t, common));
+#elif defined(__ia64__)
+    CPU_LOCAL_WRITE(current_thread, CONTAINER_OF(idle_thread, ia64_thread_t, common));
 #else
     arch_panic("unimplemented");
 #endif

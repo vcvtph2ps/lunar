@@ -14,6 +14,9 @@
 #ifdef __x86_64__
 #include <arch/x86_64/internal/cpuid.h>
 #endif
+#ifdef __ia64__
+#include <arch/ia64/internal/cpuid.h>
+#endif
 
 #if defined(__riscv) && __riscv_xlen == 64
 extern char __global_pointer[] __asm__("__global_pointer$"); // NOLINT
@@ -52,8 +55,13 @@ const char* memmap_type_to_string(uint64_t type) {
     }
 }
 
+
 [[gnu::used, noreturn]] void kernel_entry(bootinfo_t* boot_info) {
     g_init_boot_info = boot_info;
+#if defined(__ia64__)
+    extern uintptr_t g_arch_io_port_base;
+    g_arch_io_port_base = boot_info->ia64_io_port_base;
+#endif
     cpu_local_init_bsp(boot_info->cpulocal_start);
     log_init();
 
@@ -74,6 +82,11 @@ const char* memmap_type_to_string(uint64_t type) {
     }
 #elif defined(__riscv) && __riscv_xlen == 64
     LOG_INFO("Platform: %s (riscv64)\n", boot_info->riscv_base_isa_string);
+#elif defined(__ia64__)
+    LOG_INFO("Platform: %s (IA-64)\n", arch_cpuid_get_name_string());
+    if(string_compare(arch_cpuid_get_vendor_string(), "GenuineIntel") != 0) {
+        LOG_INFO("non intel branded itanium cpu \"%s\" :33333\n", arch_cpuid_get_vendor_string());
+    }
 #endif
 
     LOG_INFO("Has acpi: %s\n", g_init_boot_info->rdsp_physical ? "true" : "false");

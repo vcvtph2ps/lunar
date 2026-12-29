@@ -60,6 +60,8 @@ static syscall_ret_t syscall_sys_uname(syscall_args_t* argument_data, void* unam
         .machine = "x86_64",
 #elif defined(__riscv)
         .machine = "riscv64",
+#elif defined(__ia64__)
+        .machine = "IA-64",
 #else
 #error Unknown architecture
 #endif

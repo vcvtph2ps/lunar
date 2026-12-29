@@ -18,6 +18,8 @@ typedef enum {
     __asm__ volatile("pause" ::: "memory");
 #elif defined(__riscv)
     __asm__ volatile("pause" ::: "memory");
+#elif defined(__ia64__)
+    __asm__ volatile("hint @pause" ::: "memory");
 #else
 #error "Unknown architecture"
 #endif

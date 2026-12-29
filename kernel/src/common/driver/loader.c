@@ -41,6 +41,7 @@ typedef struct {
     uint64_t image_start;
     uint64_t load_bias;
 
+    uint64_t entry_plabel[2];
     void (*entry)(void);
 } driver_t;
 
@@ -60,6 +61,7 @@ typedef struct {
     uint64_t jmprel_size;
     uint64_t pltrel_type;
     uint64_t pltrel_entry;
+    uint64_t pltgot;
 } driver_dynamic_t;
 
 static bool driver_range_in_file(const driver_t* elf, uint64_t offset, uint64_t size) {
@@ -310,6 +312,7 @@ static bool driver_parse_dynamic(driver_t* elf, driver_dynamic_t* out_dynamic) {
             case ELF_DYN_JMPREL:   dynamic.jmprel = entry->val; break;
             case ELF_DYN_PLTRELSZ: dynamic.jmprel_size = entry->val; break;
             case ELF_DYN_PLTREL:   dynamic.pltrel_type = entry->val; break;
+            case ELF_DYN_PLTGOT:   dynamic.pltgot = entry->val; break;
             default:               break;
         }
     }
@@ -462,6 +465,41 @@ static bool driver_apply_reloc(driver_t* elf, uint8_t* location, size_t availabl
             return true;
         default: LOG_FAIL("driver: unsupported riscv64 relocation type %u\n", type); return false;
     }
+#elif defined(__ia64__)
+    (void) value;
+    switch(type) {
+        case ELF_RELOC_IA64_NONE: return true;
+
+        case ELF_RELOC_IA64_IPLTLSB: {
+            if(available < sizeof(uint64_t) * 2)
+                return false;
+
+            if(symbol == 0) {
+                *(uint64_t*) location = elf->load_bias + (uint64_t) addend;
+                return true;
+            }
+
+            const uint64_t* descriptor = (const uint64_t*) (uintptr_t) symbol;
+            uint64_t* destination = (uint64_t*) location;
+            destination[0] = descriptor[0];
+            destination[1] = descriptor[1];
+            return true;
+        }
+
+        case ELF_RELOC_IA64_REL64LSB:
+            if(available < sizeof(uint64_t))
+                return false;
+            *(uint64_t*) location = elf->load_bias + (uint64_t) addend;
+            return true;
+
+        case ELF_RELOC_IA64_REL32LSB:
+            if(available < sizeof(uint32_t))
+                return false;
+            *(uint32_t*) location = (uint32_t) (elf->load_bias + (uint64_t) addend);
+            return true;
+
+        default: LOG_FAIL("driver: unsupported IA-64 relocation type %u\n", type); return false;
+    }
 #else
 #error "Unknown architecture"
 #endif
@@ -611,12 +649,20 @@ static bool driver_load_image(driver_t* elf) {
         LOG_FAIL("driver: image has no valid entry point (expected " DRIVER_ENTRY_SYMBOL ")\n");
         return false;
     }
+#if defined(__ia64__)
+    elf->entry_plabel[0] = elf->load_bias + elf->header->entry;
+    elf->entry_plabel[1] = elf->load_bias + dynamic.pltgot;
+    elf->entry = (void (*)(void))(void*) elf->entry_plabel;
+#else
     elf->entry = (void (*)(void))(elf->load_bias + elf->header->entry);
+#endif
 
     driver_apply_protections(elf);
 
 #if defined(__riscv)
     __asm__ volatile("fence.i" ::: "memory");
+#elif defined(__ia64__)
+    __asm__ volatile("srlz.i;;" ::: "memory");
 #endif
 
     return true;

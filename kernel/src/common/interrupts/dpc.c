@@ -14,13 +14,20 @@
 
 static slab_cache_t* g_dpc_cache;
 
+#define DPC_STACK_ORDER ((uint8_t) (COUNT_TRAILING_ZEROS(DPC_STACK_SIZE) - COUNT_TRAILING_ZEROS(PAGE_SIZE_DEFAULT)))
 
 void dpc_init(uint32_t core_id) {
     if(INIT_CORE_IS_BSP(core_id)) {
         g_dpc_cache = slab_cache_create("dpc_cache", sizeof(dpc_t), alignof(dpc_t));
     }
 
+#if defined(__ia64__)
+    /// All kernel mode stacks must be pinned by a TR so this must be contiguous
+    const uintptr_t dpc_stack_phys = pmm_alloc_pages(DPC_STACK_ORDER, PMM_FLAG_ZERO | PMM_FLAG_PANIC);
+    CPU_LOCAL_GET_SELF()->dpc_queue.stack_pointer_top = (uintptr_t) PTM_TO_HHDM(dpc_stack_phys) + DPC_STACK_SIZE;
+#else
     CPU_LOCAL_GET_SELF()->dpc_queue.stack_pointer_top = (uintptr_t) vmk_map_anon(VMA_NO_HINT, DPC_STACK_SIZE, VMA_PROT_RW, VMA_CACHE_NORMAL, true) + DPC_STACK_SIZE;
+#endif
     CPU_LOCAL_GET_SELF()->dpc_queue.queue = LIST_INIT;
     CPU_LOCAL_GET_SELF()->dpc_queue.queue_lock = SPINLOCK_NO_INT_INIT;
 }
@@ -70,7 +77,11 @@ void dpc_set_target_core(dpc_t* dpc, uint32_t target_core) {
     dpc->target_core_id = target_core;
 }
 
+#if defined(__ia64__)
+extern void dpc_execute_on_stack(uintptr_t fn, uintptr_t data, uintptr_t stack, uintptr_t rse);
+#else
 extern void dpc_execute_on_stack(uintptr_t fn, uintptr_t data, uintptr_t stack);
+#endif
 
 void dpc_process() {
     arch_cpu_local_t* local = CPU_LOCAL_GET_SELF();
@@ -88,7 +99,11 @@ void dpc_process() {
 
         ATOMIC_STORE(&dpc->queue, nullptr, ATOMIC_RELEASE);
 
+#if defined(__ia64__)
+        dpc_execute_on_stack((uintptr_t) fn, (uintptr_t) data, local->dpc_queue.stack_pointer_top, local->dpc_queue.stack_pointer_top - DPC_STACK_SIZE);
+#else
         dpc_execute_on_stack((uintptr_t) fn, (uintptr_t) data, local->dpc_queue.stack_pointer_top);
+#endif
     }
 
     local->ipl.in_dpc = false;

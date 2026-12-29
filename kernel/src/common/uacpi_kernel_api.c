@@ -31,6 +31,11 @@
 #include <arch/x86_64/io.h>
 #elif defined(__riscv) && __riscv_xlen == 64
 #include <arch/riscv64/io.h>
+#elif defined(__ia64__)
+#include <arch/ia64/hardware/iosapic.h>
+#include <arch/ia64/interrupts/interrupt_alloc.h>
+#include <arch/ia64/io.h>
+#include <arch/ia64/machine.h>
 #else
 #error "Unknown architecture"
 #endif
@@ -290,7 +295,7 @@ void uacpi_kernel_io_unmap(uacpi_handle handle) {
     LOG_KTRC("uacpi: unmapping io port handle=%p\n", handle);
 }
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) || defined(__ia64__)
 uacpi_status uacpi_kernel_io_read8(uacpi_handle handle, uacpi_size offset, uacpi_u8* out_value) {
     uacpi_io_addr io_base = (uacpi_io_addr) handle;
     LOG_KTRC("uacpi: reading 8-bit value from io port 0x%04lx\n", io_base + offset);
@@ -476,25 +481,33 @@ ATOMIC static uint32_t g_uacpi_work_count = 0; // we use this instead of the lis
  */
 typedef struct {
     uint32_t vector;
-    uint8_t gsi;
+    uint32_t gsi;
     uacpi_interrupt_handler handler;
     uacpi_handle ctx;
     dpc_t* work_item;
 } uacpi_kernel_interrupt_ctx_t;
 
+#if defined(__x86_64__) || defined(__ia64__)
+static void uacpi_kernel_mask_interrupt(uint32_t gsi, bool masked) {
 #if defined(__x86_64__)
+    arch_ioapic_mask_gsi((uint8_t) gsi, masked);
+#else
+    arch_iosapic_mask_gsi(gsi, masked);
+#endif
+}
+
 static void uacpi_kernel_interrupt_handler(arch_interrupt_frame_t* frame, void* p_ctx) {
     (void) frame;
     ATOMIC_LOAD_ADD(&g_uacpi_interrupt_count, 1, ATOMIC_ACQUIRE);
     uacpi_kernel_interrupt_ctx_t* ctx = (uacpi_kernel_interrupt_ctx_t*) p_ctx;
-    arch_ioapic_mask_gsi(ctx->gsi, true);
+    uacpi_kernel_mask_interrupt(ctx->gsi, true);
     dpc_queue(ctx->work_item);
 }
 
 static void uacpi_kernel_interrupt_handler_deferred(void* p_ctx) {
     uacpi_kernel_interrupt_ctx_t* ctx = (uacpi_kernel_interrupt_ctx_t*) p_ctx;
     uacpi_interrupt_ret ret = ctx->handler(ctx->ctx);
-    arch_ioapic_mask_gsi(ctx->gsi, false);
+    uacpi_kernel_mask_interrupt(ctx->gsi, false);
     if(ret == UACPI_INTERRUPT_NOT_HANDLED) {
         arch_panic("uacpi: Unhandled interrupt\n");
     }
@@ -511,13 +524,44 @@ uacpi_status uacpi_kernel_install_interrupt_handler(uacpi_u32 irq, uacpi_interru
     LOG_KTRC("uacpi: installing interrupt handler for irq=%u -> %u\n", irq, vector);
 
     kernel_ctx->vector = vector;
-    kernel_ctx->gsi = arch_ioapic_gsi_of_irq(irq);
+    kernel_ctx->gsi = arch_ioapic_gsi_of_irq((uint8_t) irq);
     kernel_ctx->handler = handler;
     kernel_ctx->ctx = ctx;
     kernel_ctx->work_item = dpc_create(uacpi_kernel_interrupt_handler_deferred, kernel_ctx);
 
     // @todo: every interrupt will be routed to the bsp :/
-    arch_ioapic_map_legacy_irq(irq, CPU_LOCAL_READ(lapic_id), false, true, vector);
+    arch_ioapic_map_legacy_irq((uint8_t) irq, CPU_LOCAL_READ(lapic_id), false, true, vector);
+    interrupt_set_hardirq_handler(vector, uacpi_kernel_interrupt_handler, kernel_ctx);
+    *out_irq_handle = (uacpi_handle) kernel_ctx;
+    return UACPI_STATUS_OK;
+#elif defined(__ia64__)
+    uacpi_kernel_interrupt_ctx_t* kernel_ctx = (uacpi_kernel_interrupt_ctx_t*) heap_alloc(sizeof(uacpi_kernel_interrupt_ctx_t));
+    if(kernel_ctx == nullptr) {
+        return UACPI_STATUS_OUT_OF_MEMORY;
+    }
+
+    uint8_t vector = arch_interrupt_alloc_allocate();
+    if(vector == 0) {
+        heap_free(kernel_ctx, sizeof(uacpi_kernel_interrupt_ctx_t));
+        return UACPI_STATUS_OUT_OF_MEMORY;
+    }
+
+    arch_iosapic_irq_config_t irq_config = arch_iosapic_resolve_irq(irq);
+    LOG_KTRC("uacpi: installing interrupt handler for irq=%u (gsi=%u) -> %u\n", irq, irq_config.gsi, vector);
+
+    // @todo: every interrupt will be routed to the bsp :/
+    if(!arch_iosapic_map_gsi(irq_config.gsi, ia64_read_lid(), irq_config.low_polarity, irq_config.trigger_edge, vector)) {
+        arch_interrupt_alloc_free(vector);
+        heap_free(kernel_ctx, sizeof(uacpi_kernel_interrupt_ctx_t));
+        return UACPI_STATUS_NOT_FOUND;
+    }
+
+    kernel_ctx->vector = vector;
+    kernel_ctx->gsi = irq_config.gsi;
+    kernel_ctx->handler = handler;
+    kernel_ctx->ctx = ctx;
+    kernel_ctx->work_item = dpc_create(uacpi_kernel_interrupt_handler_deferred, kernel_ctx);
+
     interrupt_set_hardirq_handler(vector, uacpi_kernel_interrupt_handler, kernel_ctx);
     *out_irq_handle = (uacpi_handle) kernel_ctx;
     return UACPI_STATUS_OK;

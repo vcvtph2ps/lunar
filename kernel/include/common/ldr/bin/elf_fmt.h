@@ -35,6 +35,7 @@ typedef struct {
 
 #define ELF_MACHINE_X86_64 62
 #define ELF_MACHINE_RISCV 243
+#define ELF_MACHINE_MACHINE_IA_64 50
 
 #if defined(__x86_64__)
 #define ELF_MACHINE_EXPECTED ELF_MACHINE_X86_64
@@ -42,6 +43,9 @@ typedef struct {
 #elif defined(__riscv) && __riscv_xlen == 64
 #define ELF_MACHINE_EXPECTED ELF_MACHINE_RISCV
 #define ELF_MACHINE_EXPECTED_NAME "ELF_MACHINE_RISCV"
+#elif defined(__ia64__)
+#define ELF_MACHINE_EXPECTED ELF_MACHINE_MACHINE_IA_64
+#define ELF_MACHINE_EXPECTED_NAME "ELF_MACHINE_MACHINE_IA_64"
 #else
 #error "Unknown architecture"
 #endif
@@ -134,5 +138,11 @@ typedef struct {
 #define ELF_RELOC_RISCV_64 2
 #define ELF_RELOC_RISCV_RELATIVE 3
 #define ELF_RELOC_RISCV_JUMP_SLOT 5
+
+#define ELF_RELOC_IA64_NONE 0
+#define ELF_RELOC_IA64_REL32LSB 109
+#define ELF_RELOC_IA64_REL64LSB 111
+#define ELF_RELOC_IA64_IPLTLSB 129
+
 
 // NOLINTEND

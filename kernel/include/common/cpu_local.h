@@ -3,6 +3,8 @@
 #include <arch/x86_64/cpu_local.h>
 #elif defined(__riscv) && __riscv_xlen == 64
 #include <arch/riscv64/cpu_local.h>
+#elif defined(__ia64__)
+#include <arch/ia64/cpu_local.h>
 #else
 #error "Unknown architecture"
 #endif

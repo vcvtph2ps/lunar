@@ -8,6 +8,11 @@ local toolchain_defs = {
         compiler = "clang",
         linker = "ld.lld",
         objcopy = "llvm-objcopy"
+    },
+    ["ia64"] = {
+        compiler = "ia64-linux-gnu-gcc",
+        linker = "ia64-linux-gnu-ld",
+        objcopy = "ia64-linux-gnu-objcopy"
     }
 }
 
@@ -25,18 +30,20 @@ else
 end
 
 local ld = linker.get_linker(toolchain_defs[opt_arch].linker)
-local objcopy_binary = fab.which(toolchain_defs[opt_arch].objcopy)
+local objcopy = fab.which(toolchain_defs[opt_arch].objcopy)
 local python = fab.which("python3")
+
 
 assert(compiler ~= nil, "No C compiler found")
 assert(ld ~= nil, "No linker found")
-assert(objcopy_binary ~= nil, "No viable objcopy found")
+assert(objcopy ~= nil, "No viable objcopy found")
 assert(python ~= nil, "No python3 found")
 
 return {
+    ["toolchain_defs"] = toolchain_defs,
     ["toolchain_is_clang"] = toolchain_is_clang,
     ["compiler"] = compiler,
     ["ld"] = ld,
-    ["objcopy_binary"] = objcopy_binary,
-    ["python"] = python
+    ["objcopy"] = objcopy,
+    ["python"] = python,
 }

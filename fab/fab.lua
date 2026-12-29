@@ -1,4 +1,4 @@
-opt_arch = fab.option("arch", { "x86_64", "riscv64", }) or "x86_64"
+opt_arch = fab.option("arch", { "x86_64", "riscv64", "ia64" }) or "x86_64"
 opt_build_type = fab.option("buildtype", { "debug", "release" }) or "debug"
 
 local c = require("lang_c")
@@ -39,12 +39,12 @@ local common_sources = sources((fab.project_dir / "kernel/src/"):glob("**/*.c", 
 local arch_sources = sources((fab.project_dir / "kernel/src/arch/" / opt_arch):glob("**/*.c"))
 local arch_asm_sources = sources((fab.project_dir / "kernel/src/arch/" / opt_arch):glob("**/*.S"))
 
-local kernel_sources = {}
-table.extend(kernel_sources, common_sources)
-table.extend(kernel_sources, arch_sources)
-table.extend(kernel_sources, arch_asm_sources)
+local kernel_c_sources = {}
+table.extend(kernel_c_sources, common_sources)
+table.extend(kernel_c_sources, arch_sources)
 
-local objects = helpers.compile_sources(kernel_sources, flags["kernel"], kernel_include_dirs, "")
+local objects = helpers.compile_sources(kernel_c_sources, flags["kernel"], kernel_include_dirs, "")
+table.extend(objects, helpers.compile_sources(arch_asm_sources, flags["asm"], kernel_include_dirs, ""))
 for _, dep in ipairs(deps) do
     if dep.objects ~= nil then
         table.extend(objects, dep.objects)

@@ -5,8 +5,14 @@
 #include <arch/x86_64/io.h>
 #elif defined(__riscv) && __riscv_xlen == 64
 #include <arch/riscv64/io.h>
+#elif defined(__ia64__)
+#include <arch/ia64/io.h>
 #else
 #error "Unknown architecture"
+#endif
+
+#if defined(__ia64__)
+uintptr_t g_arch_io_port_base;
 #endif
 
 #if !ARCH_IO_PORT_IO_SUPPORTED

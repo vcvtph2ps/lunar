@@ -47,7 +47,7 @@ XXHASH_NEW = """#if defined(__GNUC__) && __GNUC__ >= 4
 #include <limits.h>   /* ULLONG_MAX */"""
 
 DECODER_IN_OLD = "#define ZSTD_TRACE 0\n"
-DECODER_IN_NEW = "#define ZSTD_TRACE 0\n#define ZSTD_NO_INLINE\n#define HUF_FORCE_DECOMPRESS_X1\n#define XXH_NO_STDLIB\n"
+DECODER_IN_NEW = "#define ZSTD_TRACE 0\n#define HUF_FORCE_DECOMPRESS_X1\n#define XXH_NO_STDLIB\n"
 
 
 def replace_once(path: Path, old: str, new: str) -> None:

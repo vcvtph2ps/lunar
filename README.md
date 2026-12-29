@@ -2,9 +2,15 @@
 
 Small experimental kernel. (It's really stupid)
 
-Currently only supports x86_64 and riscv64 (rv64gc) but may support other architectures in the future.
-
 Lunar is booted via [Theia](https://github.com/vcvtph2ps/theia), its prekernel, and is built as part of [Terra](https://github.com/vcvtph2ps/terra) (the system distribution)
+
+## Architecture support
+
+| Architecture | Baseline  | Status                                        |
+| ------------ | --------- | --------------------------------------------- |
+| x86_64       | x86-64-v1 | Supported                                     |
+| riscv64      | rv64gc    | Supported                                     |
+| Itanium      | -         | Experimental, Not yet tested on real hardware |
 
 ## Licensing
 

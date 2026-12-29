@@ -34,6 +34,24 @@ typedef struct {
     uint64_t gregs[32];
     uint64_t pc;
     uint64_t flags;
+#elif defined(__ia64__)
+    uint64_t gregs[32];
+    uint64_t pr;
+    uint64_t br[8];
+    uint64_t ar_pfs;
+    uint64_t ar_unat;
+    uint64_t ar_rsc;
+    uint64_t ar_bspstore;
+    uint64_t ar_rnat;
+    uint64_t ar_ifs;
+    uint64_t ar_fpsr;
+    uint64_t ar_lc;
+    uint64_t ar_ccv;
+    /// stf.spill stores these as a 16 byte value per register
+    uint64_t fp_scratch[10][2];
+    uint64_t pc;
+    /// only PSR.ri is meaningful
+    uint64_t flags;
 #endif
 } uapi_signal_mcontext_t;
 

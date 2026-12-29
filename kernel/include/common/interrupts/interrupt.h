@@ -4,6 +4,8 @@
 #include <arch/x86_64/interrupts/interrupt.h>
 #elif defined(__riscv) && __riscv_xlen == 64
 #include <arch/riscv64/interrupts/interrupt.h>
+#elif defined(__ia64__)
+#include <arch/ia64/interrupts/interrupt.h>
 #else
 #error "Unknown architecture"
 #endif

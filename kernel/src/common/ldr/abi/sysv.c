@@ -104,6 +104,12 @@ bool sysv_load_abi(vma_address_space_t* address_space, uintptr_t* inout_user_sta
 
     buffer_t* stack_buf = buffer_create(128);
 
+#if defined(__ia64__)
+    /// psABI requires as to have a 16 byte scratch area at the start of sp
+    insert_u64(stack_buf, 0);
+    insert_u64(stack_buf, 0);
+#endif
+
     insert_u64(stack_buf, load_info->argc);
     for(int i = 0; i < load_info->argc; i++) {
         insert_u64(stack_buf, info_block.argv_p[i]);
@@ -131,7 +137,6 @@ bool sysv_load_abi(vma_address_space_t* address_space, uintptr_t* inout_user_sta
     insert_u64(stack_buf, AUXV_NULL);
 
     uintptr_t stack_pointer = ALIGN_DOWN(*inout_user_stack - stack_buf->size, 16);
-    LOG_KTRC("stack_pointer=%p\n", (void*) stack_pointer);
     vma_copy_to(address_space, stack_pointer, (void*) stack_buf->data, stack_buf->size);
 
     buffer_free(stack_buf);

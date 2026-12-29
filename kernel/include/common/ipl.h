@@ -6,6 +6,8 @@
 #define IPL_PENDING_VECTORS 256
 #elif defined(__riscv) && __riscv_xlen == 64
 #define IPL_PENDING_VECTORS 2048
+#elif defined(__ia64__)
+#define IPL_PENDING_VECTORS 256
 #else
 #error "Unknown architecture"
 #endif
