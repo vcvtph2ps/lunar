@@ -173,7 +173,7 @@ static size_t get_bar_size(pci_device_t* pci_device, uint32_t bar_value, size_t 
             return (~size) + 1;
         } break;
         case PCI_BAR_TYPE_MMIO_32: {
-            uint32_t size = (uint32_t) probe_bar(pci_device, bar_index) & 0xfffffffc;
+            uint32_t size = (uint32_t) probe_bar(pci_device, bar_index) & 0xfffffff0;
             if(size == 0) {
                 return 0;
             }
