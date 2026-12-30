@@ -22,7 +22,7 @@ local zstd_decoder = zstd_gen_rule:build("zstddeclib.c", { zstd_gen_script }, {}
 
 -- We don't use flags.dependency here, because zstd would be stupidly large and slow at Og
 local zstd_flag_list = {
-    "-Os",
+    "-O3",
     "-g0",
     "-fomit-frame-pointer",
     "-fno-sanitize=undefined",
