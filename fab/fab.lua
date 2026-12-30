@@ -1,5 +1,5 @@
 opt_arch = fab.option("arch", { "x86_64", "riscv64", "ia64" }) or "x86_64"
-opt_build_type = fab.option("buildtype", { "debug", "release" }) or "debug"
+opt_build_type = fab.option("buildtype", { "debug", "debugopt", "release" }) or "debug"
 
 local c = require("lang_c")
 local toolchain = require("fab.toolchain")

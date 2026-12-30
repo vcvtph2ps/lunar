@@ -43,6 +43,9 @@ local optmization_flags
 if opt_build_type == "debug" then
     table.insert(base_flags, "-D__DEBUG__")
     optmization_flags = { "-Og", "-g", "-fno-lto", "-fno-omit-frame-pointer" }
+elseif opt_build_type == "debugopt" then
+    table.insert(base_flags, "-D__DEBUG__")
+    optmization_flags = { "-O2", "-g", "-fno-lto", "-fno-omit-frame-pointer" }
 else
     table.insert(base_flags, "-D__RELEASE__")
     optmization_flags = { "-O3", "-g" }
@@ -87,6 +90,12 @@ if opt_build_type == "debug" then
         protection_flags = { "-fsanitize=undefined" }
     else
         protection_flags = { "-fsanitize=undefined", "-fstack-protector-all" }
+    end
+elseif opt_build_type == "debugopt" then
+    if opt_arch == "ia64" then
+        protection_flags = { "-fsanitize=alignment" }
+    else
+        protection_flags = { "-fsanitize=alignment", "-fstack-protector-strong" }
     end
 else
     if opt_arch == "ia64" then
