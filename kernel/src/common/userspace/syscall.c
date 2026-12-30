@@ -9,13 +9,15 @@ static const syscall_meta_t* g_syscall_table[SYSCALL_HIGHEST_NR];
 
 static const char* userspace_syscall_number_to_string(syscall_nr_t nr) { // NOLINT
     switch(nr) {
-        case SYSCALL_PROC_EXIT:    return "SYSCALL_PROC_EXIT";
-        case SYSCALL_PROC_GETINFO: return "SYSCALL_PROC_GETINFO";
-        case SYSCALL_PROC_SETINFO: return "SYSCALL_PROC_SETINFO";
-        case SYSCALL_PROC_FORK:    return "SYSCALL_PROC_FORK";
-        case SYSCALL_PROC_WAITPID: return "SYSCALL_PROC_WAITPID";
-        case SYSCALL_PROC_EXECVE:  return "SYSCALL_PROC_EXECVE";
-        case SYSCALL_PROC_FEXECVE: return "SYSCALL_PROC_FEXECVE";
+        case SYSCALL_PROC_EXIT:          return "SYSCALL_PROC_EXIT";
+        case SYSCALL_PROC_GETINFO:       return "SYSCALL_PROC_GETINFO";
+        case SYSCALL_PROC_SETINFO:       return "SYSCALL_PROC_SETINFO";
+        case SYSCALL_PROC_FORK:          return "SYSCALL_PROC_FORK";
+        case SYSCALL_PROC_WAITPID:       return "SYSCALL_PROC_WAITPID";
+        case SYSCALL_PROC_EXECVE:        return "SYSCALL_PROC_EXECVE";
+        case SYSCALL_PROC_FEXECVE:       return "SYSCALL_PROC_FEXECVE";
+        case SYSCALL_PROC_THREAD_CREATE: return "SYSCALL_PROC_CLONE";
+        case SYSCALL_PROC_THREAD_EXIT:   return "SYSCALL_PROC_THREAD_EXIT";
 
         case SYSCALL_PROC_SIG_SEND_SIMPLE: return "SYSCALL_PROC_SIG_SEND_SIMPLE";
         case SYSCALL_PROC_SIG_QUEUE:       return "SYSCALL_PROC_SIG_QUEUE";

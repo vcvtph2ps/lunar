@@ -243,6 +243,53 @@ static syscall_ret_t syscall_proc_fork(syscall_args_t* argument_data) {
     return SYSCALL_RET_VALUE(new_process->process_id);
 }
 
+SYSCALL_DEFINE(syscall_proc_thread_create, SYSCALL_PROC_THREAD_CREATE, int32_t, void*, entry, void*, stack, void*, tp, uint64_t, flags);
+static syscall_ret_t syscall_proc_thread_create(syscall_args_t* argument_data, void* entry, void* stack, void* tp, uint64_t flags) {
+    (void) tp;
+    (void) flags;
+
+    thread_t* current = sched_arch_thread_current();
+    process_t* process = current->process;
+    if(process == nullptr || process->address_space == nullptr || !process->address_space->is_user) {
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_INVAL);
+    }
+
+    /// Architectures with a global pointer need the new thread to inherit the caller's
+    uintptr_t entry_gp = arch_interrupt_regs_syscall_get_user_gp(argument_data->regs);
+
+    thread_t* thread = sched_arch_create_thread_user(process, (virt_addr_t) stack, (virt_addr_t) entry, entry_gp, false);
+    if(thread == nullptr) {
+        return SYSCALL_RET_ERROR(SYSCALL_ERROR_NOMEM);
+    }
+
+    /// The thread references its process for as long as it lives
+    process_ref(process);
+
+    ipl_t ipl = spinlock_acquire(&process->thread_list_lock);
+    list_push(&process->thread_list, &thread->list_node_process);
+    spinlock_release(&process->thread_list_lock, ipl);
+
+    /// New threads inherit the signal mask of the calling thread
+    ipl = spinlock_acquire(&current->signal.lock);
+    thread->signal.masked_signal_set = current->signal.masked_signal_set;
+    spinlock_release(&current->signal.lock, ipl);
+
+    sched_thread_schedule(thread);
+
+    return SYSCALL_RET_VALUE(thread->tid);
+}
+
+SYSCALL_DEFINE_NO_RETURN(syscall_proc_thread_exit, SYSCALL_PROC_THREAD_EXIT, int32_t, exit_code);
+static syscall_ret_t syscall_proc_thread_exit(syscall_args_t* argument_data, int32_t exit_code) {
+    (void) argument_data;
+    thread_t* thread = &CPU_LOCAL_GET_CURRENT_THREAD()->common;
+
+    ATOMIC_STORE(&thread->exit_code, exit_code, ATOMIC_RELAXED);
+
+    sched_terminate_current_thread();
+    ASSERT_UNREACHABLE();
+}
+
 /// Return immediately if no child has exited yet
 #define SYSCALL_WAITPID_NOHANG 1
 

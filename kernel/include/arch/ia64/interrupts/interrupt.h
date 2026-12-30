@@ -65,6 +65,14 @@ typedef struct {
     return regs->control.iip;
 }
 
+/**
+ * @brief Gets the userspace global pointer from an interrupt register frame
+ * @note Only valid on syscall frames
+ */
+[[nodiscard]] static inline uint64_t arch_interrupt_regs_syscall_get_user_gp(arch_interrupt_regs_t* regs) {
+    return regs->r1;
+}
+
 /// @brief Gets the current interrupt state
 [[nodiscard]] arch_interrupt_state_t arch_interrupt_get_state();
 
