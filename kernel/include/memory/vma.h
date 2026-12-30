@@ -263,6 +263,15 @@ size_t vma_copy_from(void* dest, vma_address_space_t* src_as, uintptr_t src_addr
 bool vma_validate_buffer(vma_address_space_t* target_as, virt_addr_t buf, size_t count);
 
 /**
+ * @brief Looks up the protection flags of the region containing a virtual address
+ * @param address_space The address space to query
+ * @param address The virtual address to look up
+ * @param out_protection Set to the region's protection flags on success
+ * @return true if a region covering @p address exists, false otherwise
+ */
+bool vma_get_protection(vma_address_space_t* address_space, uintptr_t address, vma_protection_t* out_protection);
+
+/**
  * @brief Creates and initializes a new rb tree to be used for managing vma_region_t structures in an address space
  * @return A new rb_tree_t instance that is ready to be used for managing vma_region_t structures in an address space
  */

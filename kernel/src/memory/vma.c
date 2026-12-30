@@ -672,6 +672,18 @@ static vma_region_t* addr_to_region(vma_address_space_t* address_space, uintptr_
     return region;
 }
 
+bool vma_get_protection(vma_address_space_t* address_space, uintptr_t address, vma_protection_t* out_protection) {
+    if(address_space == nullptr || out_protection == nullptr)
+        return false;
+
+    vma_region_t* region = addr_to_region(address_space, address);
+    if(region == nullptr)
+        return false;
+
+    *out_protection = region->protection;
+    return true;
+}
+
 /// @brief Resolves the file byte offset a virtual address maps to, reporting a bus error when it is past the end of the file
 static bool file_offset_of(vma_region_t* region, uintptr_t vaddr, uint64_t* out_index, vma_fault_result_t* out_result) {
     uintptr_t page_address = MATH_FLOOR(vaddr, PAGE_SIZE_DEFAULT);

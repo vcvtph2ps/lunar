@@ -32,6 +32,9 @@ static const char* userspace_syscall_number_to_string(syscall_nr_t nr) { // NOLI
 #endif
         case SYSCALL_SYS_DEBUG_LOG: return "SYSCALL_SYS_DEBUG_LOG";
 
+        case SYSCALL_SYS_FUTEX_WAIT: return "SYSCALL_SYS_FUTEX_WAIT";
+        case SYSCALL_SYS_FUTEX_WAKE: return "SYSCALL_SYS_FUTEX_WAKE";
+
         case SYSCALL_VM_MAP:     return "SYSCALL_VM_MAP";
         case SYSCALL_VM_UNMAP:   return "SYSCALL_VM_UNMAP";
         case SYSCALL_VM_PROTECT: return "SYSCALL_VM_PROTECT";

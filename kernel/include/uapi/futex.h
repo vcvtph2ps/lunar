@@ -1,0 +1,5 @@
+#pragma once
+
+// NOLINTBEGIN
+#define UAPI_FUTEX_PRIVATE_FLAG (1 << 7)
+// NOLINTEND
